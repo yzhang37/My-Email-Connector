@@ -99,6 +99,8 @@ async function fetchJson(url, token, code) {
 function normalizeGmailSummary(account, message, policy) {
   return {
     account: account.alias,
+    accountAddress: account.address,
+    accountDisplayName: account.displayName,
     provider: account.provider,
     id: message.id,
     threadId: message.threadId || message.id,

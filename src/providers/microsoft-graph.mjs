@@ -94,6 +94,8 @@ async function fetchJson(url, token, extraHeaders, code) {
 function normalizeGraphSummary(account, message, policy) {
   return {
     account: account.alias,
+    accountAddress: account.address,
+    accountDisplayName: account.displayName,
     provider: account.provider,
     id: message.id,
     threadId: message.conversationId || message.id,

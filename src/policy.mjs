@@ -53,7 +53,7 @@ export function assertExplicitAccount({ account, all }, config) {
   }
 
   if (typeof account !== "string" || account.trim() === "") {
-    throw new ConnectorError("Specify an account alias, or explicitly pass all=true when policy allows it.", {
+    throw new ConnectorError("Specify an account selector, or explicitly pass all=true when policy allows it.", {
       code: "ACCOUNT_REQUIRED"
     });
   }

@@ -61,7 +61,7 @@ After setup:
 
 ```bash
 /Users/l/Source/email-connector/bin/email-connector.mjs search \
-  --account <alias> \
+  --account <mailbox-address-or-name> \
   --query "newer_than:7d" \
   --purpose "Live Gmail smoke test."
 ```

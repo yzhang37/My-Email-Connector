@@ -3,8 +3,8 @@
 Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.
 
 It exists for the annoying real-world case where one Gmail Connector or Outlook
-Connector account is not enough. You configure many account aliases locally, keep
-OAuth secrets out of the agent context, and give agents narrow read-only tools:
+Connector account is not enough. You configure many local mailboxes, keep OAuth
+secrets out of the agent context, and give agents narrow read-only tools:
 
 - `email_accounts_list`
 - `email_health_check`
@@ -15,8 +15,10 @@ No send, delete, archive, label, or mark-read operations are implemented.
 
 ## Design Goals
 
-- Explicit account selection. Agents pass `account: "gmail_work"` instead of
-  relying on an active connector account.
+- Explicit account selection without leaking implementation details. Agents can
+  pass `account: "you@example.com"`, a display name, a configured
+  `accountNames` entry, or the internal alias instead of relying on an active
+  connector account.
 - Fail-closed cross-account search. `all=true` works only when local policy
   enables it.
 - Secrets stay out of prompts. Config contains secret references, not token
@@ -34,7 +36,7 @@ Run the offline demo:
 node ./bin/email-connector.mjs accounts --config ./config/demo.accounts.json
 node ./bin/email-connector.mjs search \
   --config ./config/demo.accounts.json \
-  --account demo \
+  --account demo@example.com \
   --query contract \
   --purpose "Find the latest project-related mail."
 ```
@@ -70,8 +72,14 @@ cp /Users/l/Source/email-connector/config/accounts.example.json ~/.email-connect
 chmod 600 ~/.email-connector/accounts.json
 ```
 
-Then edit account aliases, addresses, OAuth client IDs, tenant IDs, and secret
-references. Do not paste token values into the config.
+Then edit account aliases, addresses, display names, optional `accountNames`,
+OAuth client IDs, tenant IDs, and secret references. Do not paste token values
+into the config.
+
+The internal `alias` must be a safe identifier because the connector uses it in
+local config and secret reference names. Users and agents do not need to know
+it: `email_search` and `email_get_message` accept the configured email address,
+display name, or an `accountNames` value.
 
 ### macOS Keychain Secret Refs
 
@@ -118,7 +126,7 @@ Gmail search uses Gmail's native query language. Example:
 
 ```bash
 node ./bin/email-connector.mjs search \
-  --account gmail_work \
+  --account you@example.com \
   --query "from:alex newer_than:30d" \
   --purpose "Find recent project direction from Alex."
 ```
@@ -206,8 +214,8 @@ query lists recent messages.
 ```bash
 email-connector accounts
 email-connector health
-email-connector search --account gmail_work --query "invoice" --purpose "Find invoice email."
-email-connector get --account gmail_work --id MESSAGE_ID --purpose "Read selected invoice."
+email-connector search --account you@example.com --query "invoice" --purpose "Find invoice email."
+email-connector get --account you@example.com --id MESSAGE_ID --purpose "Read selected invoice."
 email-connector mcp
 ```
 

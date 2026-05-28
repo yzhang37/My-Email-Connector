@@ -32,6 +32,15 @@ function mockConnector(policy = {}) {
   return createConnector({ config });
 }
 
+function connectorWithAccounts(accounts, policy = {}) {
+  const config = normalizeConfig({
+    version: 1,
+    policy,
+    accounts
+  }, root);
+  return createConnector({ config });
+}
+
 test("normalizes a mock account config", () => {
   const config = normalizeConfig({
     version: 1,
@@ -46,7 +55,26 @@ test("normalizes a mock account config", () => {
   }, root);
 
   assert.equal(config.accounts[0].alias, "demo");
+  assert.deepEqual(config.accounts[0].accountNames, []);
   assert.equal(config.policy.maxResultsLimit, 25);
+});
+
+test("normalizes configured natural account names", () => {
+  const config = normalizeConfig({
+    version: 1,
+    accounts: [
+      {
+        alias: "gmail_bu",
+        provider: "mock",
+        address: "johnyin@bu.edu",
+        displayName: "BU Gmail",
+        accountNames: ["my BU mailbox", "school mail"],
+        mockFile: "fixtures/mock-mailbox.json"
+      }
+    ]
+  }, root);
+
+  assert.deepEqual(config.accounts[0].accountNames, ["my BU mailbox", "school mail"]);
 });
 
 test("rejects raw secret-like config keys", () => {
@@ -91,6 +119,7 @@ test("lists public accounts without secret material", () => {
   const connector = mockConnector();
   const output = connector.listAccounts();
   assert.deepEqual(output.accounts.map((account) => account.alias), ["demo"]);
+  assert.deepEqual(output.accounts[0].accountNames, []);
   assert.equal(JSON.stringify(output).includes("refresh"), false);
 });
 
@@ -113,6 +142,52 @@ test("searches a mock mailbox by explicit account alias", async () => {
   assert.equal(output.results[0].id, "mock-001");
 });
 
+test("search accepts mailbox email address as account selector", async () => {
+  const connector = mockConnector();
+  const output = await connector.search({
+    account: "demo@example.com",
+    query: "contract",
+    purpose: "Find the latest project-related mail."
+  });
+  assert.equal(output.count, 1);
+  assert.equal(output.results[0].account, "demo");
+  assert.equal(output.results[0].accountAddress, "demo@example.com");
+  assert.equal(output.results[0].accountDisplayName, "demo");
+});
+
+test("search accepts natural mailbox names as account selectors", async () => {
+  const connector = connectorWithAccounts([
+    {
+      alias: "gmail_bu",
+      provider: "mock",
+      address: "johnyin@bu.edu",
+      displayName: "BU Gmail",
+      accountNames: ["my BU mailbox", "school mail"],
+      mockFile: "fixtures/mock-mailbox.json"
+    }
+  ]);
+
+  const fromDisplayName = await connector.search({
+    account: "BU Gmail",
+    query: "contract",
+    purpose: "Find the latest project-related mail."
+  });
+  const fromPunctuatedName = await connector.search({
+    account: "bu.gmail",
+    query: "contract",
+    purpose: "Find the latest project-related mail."
+  });
+  const fromMixedLanguageName = await connector.search({
+    account: "我的 BU 邮箱",
+    query: "contract",
+    purpose: "Find the latest project-related mail."
+  });
+
+  assert.equal(fromDisplayName.results[0].account, "gmail_bu");
+  assert.equal(fromPunctuatedName.results[0].account, "gmail_bu");
+  assert.equal(fromMixedLanguageName.results[0].account, "gmail_bu");
+});
+
 test("cross-account search is fail-closed unless policy allows it", async () => {
   const connector = mockConnector();
   await assert.rejects(() => connector.search({
@@ -131,6 +206,50 @@ test("gets one mock message body and redacts obvious secrets", async () => {
   });
   assert.equal(output.subject, "OAuth setup notes");
   assert.equal(output.bodyText.includes("should-be-redacted"), false);
+});
+
+test("get accepts mailbox display name as account selector", async () => {
+  const connector = connectorWithAccounts([
+    {
+      alias: "gmail_bu",
+      provider: "mock",
+      address: "johnyin@bu.edu",
+      displayName: "BU Gmail",
+      mockFile: "fixtures/mock-mailbox.json"
+    }
+  ]);
+  const output = await connector.getMessage({
+    account: "BU Gmail",
+    id: "mock-002",
+    purpose: "Inspect the setup note body."
+  });
+  assert.equal(output.subject, "OAuth setup notes");
+  assert.equal(output.account, "gmail_bu");
+  assert.equal(output.accountAddress, "johnyin@bu.edu");
+});
+
+test("ambiguous account selectors fail closed", async () => {
+  const connector = connectorWithAccounts([
+    {
+      alias: "gmail_bu",
+      provider: "mock",
+      address: "johnyin@bu.edu",
+      displayName: "BU Gmail",
+      mockFile: "fixtures/mock-mailbox.json"
+    },
+    {
+      alias: "gmail_personal",
+      provider: "mock",
+      address: "person@example.com",
+      displayName: "Personal Gmail",
+      mockFile: "fixtures/mock-mailbox.json"
+    }
+  ]);
+  await assert.rejects(() => connector.search({
+    account: "gmail",
+    query: "contract",
+    purpose: "Find the latest project-related mail."
+  }), /matched multiple/);
 });
 
 test("MCP initialize advertises tool capability", async () => {
@@ -174,6 +293,7 @@ test("MCP calls email_search and returns structured content", async () => {
 
   assert.equal(response.result.structuredContent.count, 1);
   assert.equal(response.result.structuredContent.results[0].account, "demo");
+  assert.equal(response.result.structuredContent.results[0].accountAddress, "demo@example.com");
 });
 
 test("Gmail setup auth URL requests offline readonly access with PKCE", () => {

@@ -65,7 +65,7 @@ MCP clients. Keep the tool boring, explicit, and safe.
 - Cross-account search must fail closed unless `policy.allowAllAccountsSearch`
   is explicitly set to `true`.
 - Prefer metadata and snippets. Full message body reads are allowed only through
-  `email_get_message` / `get` by explicit account alias and message id.
+  `email_get_message` / `get` by explicit mailbox selector and message id.
 
 ## Command And Operation Semantics
 
@@ -171,6 +171,9 @@ When in doubt, preserve the user's requested target and reduce the change size.
 Do not broaden the task to fit an easier implementation path.
 
 ## External-Owned Fact Grounding Gate
+
+===============================
+!! IMPORTANT !!
 
 External-owned fact grounding is a gate, not a cleanup step or a low-priority
 research item.
@@ -339,6 +342,43 @@ possible.
 Do not say or imply done when the real target environment, accepted target
 behavior, or external-owned facts needed for the claim remain unvalidated.
 
+## Speech Reply Prefix Rule
+
+- If a user message starts with `Speak:`, `Speak：`, `SPEAK:`, `SPEAK：`,
+  `语音：`, or `语音:`, treat the prefix as a reply-delivery modifier only.
+- Complete the requested work exactly as normal. Speech mode must not change
+  fact grounding, source-of-truth checks, planning discipline, permission
+  prompts, tool use, requests for user clicks or approvals, validation,
+  documentation updates, or state-change safety rules.
+- When the final user-facing report is ready, write it in a form suitable for
+  spoken delivery: concise complete sentences, natural ordering, clear result,
+  important evidence, caveats, and next action. Avoid dense Markdown, tables,
+  long code blocks, and long file lists unless they are necessary for the task.
+- Before sending the final text response for a speech-prefixed request, attempt
+  to read the same final report aloud by calling `<workdir>./AGENTSPEAK.SH`.
+  Use the script instead of invoking `say` directly so voice, rate, and future
+  audio fixes stay in one place.
+- The script omits `-v`, matching the user's Terminal behavior for
+  `say "text"` and preserving the macOS default voice, such as a downloaded
+  Siri voice.
+- The script defaults to language mode `auto`: choose `cmn` when the text
+  contains CJK characters, otherwise choose `en`. It writes
+  `SystemTTSLanguage` before speaking, calls `say`, then restores `Use System
+  Language` by deleting `SystemTTSLanguage` at exit. Override with
+  `--language`, `--rate`, `AGENTSPEAK_LANGUAGE`, or `AGENTSPEAK_RATE` only when
+  the user requests it or the language requires it.
+- In the Codex desktop environment, sandboxed `say` may exit successfully
+  without audible output. For speech-prefixed requests, use the audible path:
+  run `AGENTSPEAK.SH` with `sandbox_permissions: require_escalated` unless a
+  current session check has already proven that non-escalated speech playback is
+  audible.
+- Do not claim that a response was read aloud unless `AGENTSPEAK.SH` was
+  actually invoked through the tool path and completed without error. If
+  approval is denied, audio fails, or audibility is uncertain, say that clearly
+  in the final text instead of implying successful speech playback.
+- If the audio command needs approval or fails, handle that approval or failure
+  without changing the underlying task workflow.
+
 ## Documentation Discipline
 
 Use this split:
@@ -395,3 +435,5 @@ explicitly asks to record it.
 - `config/accounts.example.json`: non-secret account config template.
 - `fixtures/` and `test/`: offline validation only; never put real mailbox data
   or secrets here.
+- `AGENTSPEAK.SH`: optional speech-delivery helper used only for
+  speech-prefixed final reports.

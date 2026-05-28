@@ -66,6 +66,8 @@ export function createMockProvider(account, options = {}) {
 function normalizeMockSummary(account, message, policy) {
   return {
     account: account.alias,
+    accountAddress: account.address,
+    accountDisplayName: account.displayName,
     provider: account.provider,
     id: message.id,
     threadId: message.threadId || message.id,

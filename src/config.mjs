@@ -107,9 +107,24 @@ function normalizeAccount(account, aliases, baseDir) {
     provider,
     address: String(account.address || ""),
     displayName: account.displayName ? String(account.displayName) : alias,
+    accountNames: normalizeAccountNames(account.accountNames),
     enabled: account.enabled !== false,
     baseDir
   });
+}
+
+function normalizeAccountNames(value) {
+  if (value == null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new ConnectorError("accountNames must be an array of strings.", {
+      code: "INVALID_ACCOUNT_NAMES"
+    });
+  }
+  return value
+    .map((item) => String(item || "").trim())
+    .filter(Boolean);
 }
 
 export function listPublicAccounts(config) {
@@ -120,6 +135,7 @@ export function listPublicAccounts(config) {
       provider: account.provider,
       address: account.address,
       displayName: account.displayName,
+      accountNames: account.accountNames,
       capabilities: providerCapabilities(account.provider)
     }));
 }
@@ -131,13 +147,126 @@ function providerCapabilities(provider) {
   return ["search", "get", "live-read"];
 }
 
-export function getAccount(config, alias) {
-  const account = config.accounts.find((item) => item.enabled && item.alias === alias);
+export function getAccount(config, selector) {
+  const account = resolveAccount(config, selector);
   if (!account) {
-    throw new ConnectorError("Unknown or disabled account alias.", {
+    throw new ConnectorError("Unknown or disabled account selector.", {
       code: "UNKNOWN_ACCOUNT",
-      safeDetails: { alias }
+      safeDetails: { account: selector }
     });
   }
   return account;
 }
+
+export function resolveAccount(config, selector) {
+  const text = String(selector || "").trim();
+  if (!text) {
+    return null;
+  }
+
+  const enabled = config.accounts.filter((account) => account.enabled);
+  const exact = enabled.find((account) => account.alias === text);
+  if (exact) {
+    return exact;
+  }
+
+  const exactNormalized = findUniqueAccount(text, enabled, (account) => accountSelectors(account)
+    .some((candidate) => candidate.toLowerCase() === text.toLowerCase()));
+  if (exactNormalized) {
+    return exactNormalized;
+  }
+
+  const compactSelector = compactIdentifier(text);
+  if (compactSelector.length >= 2) {
+    const compactMatch = findUniqueAccount(text, enabled, (account) => accountSelectors(account)
+      .some((candidate) => compactIdentifier(candidate) === compactSelector));
+    if (compactMatch) {
+      return compactMatch;
+    }
+  }
+
+  const selectorTokens = selectorSearchTokens(text);
+  if (selectorTokens.length > 0) {
+    const tokenMatches = enabled.filter((account) => {
+      const tokens = new Set(accountSearchTokens(account));
+      return selectorTokens.every((token) => tokens.has(token));
+    });
+    return uniqueOrAmbiguous(text, tokenMatches);
+  }
+
+  return null;
+}
+
+function findUniqueAccount(selector, accounts, predicate) {
+  const matches = accounts.filter(predicate);
+  return uniqueOrAmbiguous(selector, matches);
+}
+
+function uniqueOrAmbiguous(selector, matches) {
+  if (matches.length === 0) {
+    return null;
+  }
+  if (matches.length === 1) {
+    return matches[0];
+  }
+  throw new ConnectorError("Account selector matched multiple enabled accounts. Use the exact email address or a configured account name.", {
+    code: "AMBIGUOUS_ACCOUNT",
+    safeDetails: {
+      account: selector,
+      matches: matches.map((account) => ({
+        address: account.address,
+        displayName: account.displayName
+      }))
+    }
+  });
+}
+
+function accountSelectors(account) {
+  return [
+    account.alias,
+    account.address,
+    account.displayName,
+    ...account.accountNames
+  ].filter(Boolean);
+}
+
+function compactIdentifier(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "");
+}
+
+function selectorSearchTokens(value) {
+  return extractAsciiTokens(value)
+    .filter((token) => !GENERIC_SELECTOR_TOKENS.has(token));
+}
+
+function accountSearchTokens(account) {
+  return [
+    ...extractAsciiTokens(account.alias),
+    ...extractAsciiTokens(account.address),
+    ...extractAsciiTokens(account.displayName),
+    ...account.accountNames.flatMap((name) => extractAsciiTokens(name)),
+    ...providerTokens(account.provider)
+  ];
+}
+
+function extractAsciiTokens(value) {
+  return Array.from(new Set(String(value || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .match(/[a-z0-9]+/g) || []));
+}
+
+function providerTokens(provider) {
+  if (provider === "gmail") {
+    return ["gmail", "google", "mail", "email", "mailbox"];
+  }
+  if (provider === "microsoft-graph") {
+    return ["outlook", "microsoft", "graph", "office", "office365", "mail", "email", "mailbox"];
+  }
+  return ["mail", "email", "mailbox"];
+}
+
+const GENERIC_SELECTOR_TOKENS = new Set(["my", "the", "mail", "email", "mailbox", "account"]);

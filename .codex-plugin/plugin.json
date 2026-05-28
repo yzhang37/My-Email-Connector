@@ -13,7 +13,7 @@
     "developerName": "Local developer",
     "category": "Productivity",
     "capabilities": ["mcp"],
-    "defaultPrompt": "Use Email Connector only for read-only mailbox lookup. Always specify an account alias or an explicitly approved all-account search, include a short purpose, and never ask for OAuth secrets or raw token values."
+    "defaultPrompt": "Use Email Connector only for read-only mailbox lookup. Prefer the user's natural mailbox selector, such as an email address, display name, or configured accountNames entry; internal aliases are accepted but should not be user-facing. Always include a short purpose, and never ask for OAuth secrets or raw token values."
   },
   "mcpServers": "./.mcp.json"
 }

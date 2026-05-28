@@ -7,7 +7,7 @@ const SERVER_INFO = Object.freeze({
   version: "0.1.0"
 });
 
-const INSTRUCTIONS = "Read-only multi-mailbox email access. Require explicit account aliases or policy-enabled all=true, require a purpose for mailbox reads, never request or reveal secrets, and do not send/delete/archive mail.";
+const INSTRUCTIONS = "Read-only multi-mailbox email access. The account parameter accepts a configured alias, email address, display name, or configured accountNames entry; prefer the user's natural mailbox name or email address. Require a purpose for mailbox reads, and never request or reveal secrets or send/delete/archive mail.";
 
 export async function startMcpServer(options = {}) {
   const connectorFactory = options.connector
@@ -119,7 +119,7 @@ function toolDescriptors() {
     {
       name: "email_accounts_list",
       title: "List configured email accounts",
-      description: "List enabled account aliases and public metadata. Does not return secrets.",
+      description: "List enabled mailbox selectors and public metadata. Does not return secrets.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -166,7 +166,7 @@ function toolDescriptors() {
         type: "object",
         additionalProperties: false,
         properties: {
-          account: { type: "string", description: "Configured account alias. Required unless all=true is allowed by policy." },
+          account: { type: "string", description: "Mailbox selector: configured alias, email address, display name, or configured accountNames entry. Required unless all=true is allowed by policy." },
           all: { type: "boolean", description: "Search all enabled accounts only when config policy allows it." },
           query: { type: "string", description: "Provider-specific search query." },
           maxResults: { type: "integer", minimum: 1, maximum: 25 },
@@ -189,12 +189,12 @@ function toolDescriptors() {
     {
       name: "email_get_message",
       title: "Get email message",
-      description: "Fetch one message body by account alias and provider message id.",
+      description: "Fetch one message body by mailbox selector and provider message id.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         properties: {
-          account: { type: "string", description: "Configured account alias." },
+          account: { type: "string", description: "Mailbox selector: configured alias, email address, display name, or configured accountNames entry." },
           id: { type: "string", description: "Provider message id returned by email_search." },
           purpose: { type: "string", description: "Short reason for reading this message." }
         },
@@ -317,12 +317,16 @@ function publicAccountSchema() {
       provider: { type: "string" },
       address: { type: "string" },
       displayName: { type: "string" },
+      accountNames: {
+        type: "array",
+        items: { type: "string" }
+      },
       capabilities: {
         type: "array",
         items: { type: "string" }
       }
     },
-    required: ["alias", "provider", "address", "displayName", "capabilities"]
+    required: ["alias", "provider", "address", "displayName", "accountNames", "capabilities"]
   };
 }
 
@@ -332,6 +336,8 @@ function messageSummarySchema() {
     additionalProperties: false,
     properties: {
       account: { type: "string" },
+      accountAddress: { type: "string" },
+      accountDisplayName: { type: "string" },
       provider: { type: "string" },
       id: { type: "string" },
       threadId: { type: "string" },
@@ -341,7 +347,7 @@ function messageSummarySchema() {
       webLink: { type: ["string", "null"] },
       snippet: { type: "string" }
     },
-    required: ["account", "provider", "id", "threadId", "subject", "from", "receivedAt", "webLink", "snippet"]
+    required: ["account", "accountAddress", "accountDisplayName", "provider", "id", "threadId", "subject", "from", "receivedAt", "webLink", "snippet"]
   };
 }
 
