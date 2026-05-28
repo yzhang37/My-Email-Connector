@@ -131,3 +131,83 @@ Conclusion:
 Follow-up:
 
 - Audio playback was not run because this request was not speech-prefixed.
+
+## 2026-05-28 - Capability Review
+
+Context:
+
+- The current project capability boundary needed to be summarized from local
+  docs and implementation.
+
+Hypothesis:
+
+- The repository already defines a narrow read-only multi-mailbox bridge rather
+  than a full email client or mailbox mutation tool.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, `README.md`, `src/core.mjs`,
+  `src/mcp-server.mjs`, `src/config.mjs`, `src/policy.mjs`, and
+  `docs/architecture.md`.
+- Used `rg` to locate current references to mailbox tools, purpose enforcement,
+  account selectors, cross-account policy, and read-only boundaries.
+
+Result:
+
+- The documented and implemented capability set centers on account listing,
+  health checks, mailbox search, and explicit message body reads through MCP and
+  CLI, with strict non-secret config and read-only policy gates.
+
+Conclusion:
+
+- The intended product shape remains a local, explicit, read-only mailbox
+  lookup bridge for agents, not an email client.
+
+Follow-up:
+
+- No product change was made.
+
+## 2026-05-28 - Capability Expansion Plan
+
+Context:
+
+- The user accepted expanding `email-connector` beyond account/search/read into
+  labels/folders, message organization, and draft workflows, while explicitly
+  continuing to forbid sending, deleting, trashing, and raw provider API
+  requests.
+
+Hypothesis:
+
+- The accepted direction could be captured in `PLAN.md` as future product scope
+  without changing code or weakening the current read-only implementation
+  boundary.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, and recent `EXPERIMENTS.md` entries.
+- Checked `git status --short` and `git diff -- EXPERIMENTS.md`; an existing
+  uncommitted Capability Review entry was present, so this entry was appended
+  without replacing it.
+- Updated `PLAN.md` with the accepted capability map, hard prohibitions,
+  required policy/audit layer, risks, and future validation matrix.
+- Ran `npm run validate`. The harness ran
+  `node ./bin/email-connector.mjs --help >/dev/null` and
+  `node test/run-tests.mjs` with offline tests only.
+
+Result:
+
+- `PLAN.md` now records the future expansion target and the permanent
+  prohibition on send/delete/trash/raw provider requests.
+- `npm run validate` passed with 22 tests.
+
+Conclusion:
+
+- The broader product direction is documented, but no mailbox write behavior has
+  been implemented. The current connector remains read-only until a safety
+  design and explicit implementation work are accepted.
+
+Follow-up:
+
+- Before implementing provider-specific write actions, ground Gmail and
+  Microsoft Graph scope/action semantics from official documentation or another
+  appropriate source of truth.
