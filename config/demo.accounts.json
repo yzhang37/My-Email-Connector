@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "policy": {
+    "defaultMaxResults": 10,
+    "maxResultsLimit": 25,
+    "bodyCharLimit": 12000,
+    "snippetCharLimit": 480,
+    "allowAllAccountsSearch": false,
+    "requirePurpose": true
+  },
+  "accounts": [
+    {
+      "alias": "demo",
+      "provider": "mock",
+      "address": "demo@example.com",
+      "displayName": "Demo mailbox",
+      "enabled": true,
+      "mockFile": "../fixtures/mock-mailbox.json"
+    }
+  ]
+}

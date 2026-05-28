@@ -1,0 +1,19 @@
+{
+  "name": "email-connector",
+  "version": "0.1.0",
+  "description": "Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.",
+  "author": {
+    "name": "Local developer"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Email Connector",
+    "shortDescription": "Read-only local bridge for Gmail and Microsoft mailboxes.",
+    "longDescription": "Email Connector exposes explicit-account, read-only MCP tools for searching and fetching configured Gmail or Microsoft Graph mailboxes without exposing OAuth secrets to agents.",
+    "developerName": "Local developer",
+    "category": "Productivity",
+    "capabilities": ["mcp"],
+    "defaultPrompt": "Use Email Connector only for read-only mailbox lookup. Always specify an account alias or an explicitly approved all-account search, include a short purpose, and never ask for OAuth secrets or raw token values."
+  },
+  "mcpServers": "./.mcp.json"
+}

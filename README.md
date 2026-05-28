@@ -1,0 +1,231 @@
+# Email Connector
+
+Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.
+
+It exists for the annoying real-world case where one Gmail Connector or Outlook
+Connector account is not enough. You configure many account aliases locally, keep
+OAuth secrets out of the agent context, and give agents narrow read-only tools:
+
+- `email_accounts_list`
+- `email_health_check`
+- `email_search`
+- `email_get_message`
+
+No send, delete, archive, label, or mark-read operations are implemented.
+
+## Design Goals
+
+- Explicit account selection. Agents pass `account: "gmail_work"` instead of
+  relying on an active connector account.
+- Fail-closed cross-account search. `all=true` works only when local policy
+  enables it.
+- Secrets stay out of prompts. Config contains secret references, not token
+  values. macOS Keychain is the default secret store.
+- Purpose on every read. The bridge requires a short reason for search/get calls
+  by default, which makes accidental mailbox reads harder.
+- Small, dependency-light runtime. The current server uses Node 22 built-ins and
+  a minimal MCP stdio implementation.
+
+## Quick Start
+
+Run the offline demo:
+
+```bash
+node ./bin/email-connector.mjs accounts --config ./config/demo.accounts.json
+node ./bin/email-connector.mjs search \
+  --config ./config/demo.accounts.json \
+  --account demo \
+  --query contract \
+  --purpose "Find the latest project-related mail."
+```
+
+Run validation:
+
+```bash
+npm run validate
+```
+
+## Codex MCP Setup
+
+The plugin scaffold includes `.codex-plugin/plugin.json` and `.mcp.json`.
+For a direct local MCP registration, point Codex at:
+
+```bash
+/Applications/Codex.app/Contents/Resources/node /Users/l/Source/email-connector/bin/email-connector.mjs mcp
+```
+
+The server reads `EMAIL_CONNECTOR_CONFIG`, or defaults to:
+
+```text
+~/.email-connector/accounts.json
+```
+
+## Configure Accounts
+
+Create your local config in a home-level hidden directory:
+
+```bash
+mkdir -p ~/.email-connector
+cp /Users/l/Source/email-connector/config/accounts.example.json ~/.email-connector/accounts.json
+chmod 600 ~/.email-connector/accounts.json
+```
+
+Then edit account aliases, addresses, OAuth client IDs, tenant IDs, and secret
+references. Do not paste token values into the config.
+
+### macOS Keychain Secret Refs
+
+Store each secret in Keychain:
+
+```bash
+security add-generic-password \
+  -s email-connector.gmail_work.refresh-token \
+  -a you@example.com \
+  -w "PASTE_REFRESH_TOKEN_HERE"
+```
+
+The config references it like this:
+
+```json
+{
+  "refreshTokenRef": {
+    "type": "macos-keychain",
+    "service": "email-connector.gmail_work.refresh-token",
+    "account": "you@example.com"
+  }
+}
+```
+
+The agent sees the service/account reference, not the secret value. If an agent
+has arbitrary shell or Keychain access, that is outside this bridge's security
+boundary; keep PI and other subagents on MCP-only or CLI-only access.
+
+## Gmail Accounts
+
+Provider name:
+
+```json
+"provider": "gmail"
+```
+
+Required OAuth fields:
+
+- `oauth.clientId`
+- `oauth.refreshTokenRef`
+- optional `oauth.clientSecretRef`
+
+Gmail search uses Gmail's native query language. Example:
+
+```bash
+node ./bin/email-connector.mjs search \
+  --account gmail_work \
+  --query "from:alex newer_than:30d" \
+  --purpose "Find recent project direction from Alex."
+```
+
+### Guided Gmail Setup
+
+If OAuth terminology is in the way, use the setup wizard:
+
+```bash
+/Users/l/Source/email-connector/bin/email-connector.mjs gmail setup --open
+```
+
+The wizard asks for:
+
+- a local alias, such as `gmail_personal_1`;
+- the Gmail address;
+- which saved Google OAuth client profile to use, or whether to create a new
+  one;
+- for a new profile only: the Google OAuth client ID and whether it has a
+  client secret. If the downloaded Google JSON contains `client_secret`, answer
+  `y`; the setup prompt hides the pasted value and stores it in macOS Keychain.
+
+It then opens a browser authorization URL using Gmail read-only access, receives
+the local `127.0.0.1` callback, stores the refresh token in macOS Keychain, and
+updates `~/.email-connector/accounts.json`.
+
+One Google OAuth desktop client can be reused for many Gmail accounts. The
+first setup can save it as a profile such as `main`; later setups can select
+that profile instead of re-entering the client ID and secret. Each Gmail account
+still gets its own refresh token.
+
+Non-interactive examples:
+
+```bash
+# Reuse the saved profile named main.
+/Users/l/Source/email-connector/bin/email-connector.mjs gmail setup --open \
+  --oauth-client main \
+  --alias gmail_personal_2 \
+  --address you@example.com
+
+# Add or replace a saved profile named main, then authorize an account.
+/Users/l/Source/email-connector/bin/email-connector.mjs gmail setup --open \
+  --oauth-client main \
+  --client-id google-oauth-client-id.apps.googleusercontent.com \
+  --client-secret yes \
+  --alias gmail_personal_2 \
+  --address you@example.com
+```
+
+Use a Google OAuth client of type `Desktop app` for the smoothest loopback flow.
+If you use a `Web application` client instead, run with a fixed `--port` and add
+the exact redirect URI to Google Cloud first:
+
+```text
+http://127.0.0.1:8765/oauth2callback
+```
+
+Then run:
+
+```bash
+/Users/l/Source/email-connector/bin/email-connector.mjs gmail setup --open --port 8765
+```
+
+## Microsoft Accounts
+
+Provider name:
+
+```json
+"provider": "microsoft-graph"
+```
+
+Required OAuth fields:
+
+- `oauth.clientId`
+- `oauth.refreshTokenRef`
+- optional `oauth.tenantId`, default `common`
+- optional `oauth.scope`, default `https://graph.microsoft.com/Mail.Read offline_access`
+- optional `oauth.clientSecretRef`
+
+Microsoft search uses Graph `/me/messages`. Query mode uses `$search`; empty
+query lists recent messages.
+
+## CLI
+
+```bash
+email-connector accounts
+email-connector health
+email-connector search --account gmail_work --query "invoice" --purpose "Find invoice email."
+email-connector get --account gmail_work --id MESSAGE_ID --purpose "Read selected invoice."
+email-connector mcp
+```
+
+## Security Notes
+
+This is a local bridge, not a hardened isolation boundary. It makes the safe path
+easy: agents get read-only mailbox data and never receive OAuth secrets. It does
+not stop a fully privileged local process from reading your config, changing the
+code, or calling Keychain directly.
+
+Recommended agent posture:
+
+- Codex: use the MCP tools or CLI commands.
+- PI: give it fixed read-only tool access; do not grant bash, Keychain, network
+  install, or dynamic tool-discovery powers for mailbox lookup.
+- Humans: perform OAuth onboarding and Keychain writes manually.
+
+## References
+
+See [docs/references.md](docs/references.md) for the OpenAI Apps SDK/MCP, Gmail
+API, and Microsoft Graph pages used to shape this component.

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "email-connector": {
+      "command": "node",
+      "args": [
+        "./bin/email-connector.mjs",
+        "mcp"
+      ]
+    }
+  }
+}

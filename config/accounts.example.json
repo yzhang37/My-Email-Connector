@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "policy": {
+    "defaultMaxResults": 10,
+    "maxResultsLimit": 25,
+    "bodyCharLimit": 12000,
+    "snippetCharLimit": 480,
+    "allowAllAccountsSearch": false,
+    "requirePurpose": true
+  },
+  "oauthClients": {
+    "gmail": {
+      "main": {
+        "clientId": "google-oauth-client-id.apps.googleusercontent.com",
+        "clientSecretRef": {
+          "type": "macos-keychain",
+          "service": "email-connector.oauth.gmail.main.client-secret",
+          "account": "oauth"
+        }
+      }
+    }
+  },
+  "accounts": [
+    {
+      "alias": "gmail_work",
+      "provider": "gmail",
+      "address": "you@example.com",
+      "displayName": "Work Gmail",
+      "enabled": false,
+      "oauth": {
+        "clientId": "google-oauth-client-id.apps.googleusercontent.com",
+        "oauthClientName": "main",
+        "clientSecretRef": {
+          "type": "macos-keychain",
+          "service": "email-connector.oauth.gmail.main.client-secret",
+          "account": "oauth"
+        },
+        "refreshTokenRef": {
+          "type": "macos-keychain",
+          "service": "email-connector.gmail_work.refresh-token",
+          "account": "you@example.com"
+        }
+      }
+    },
+    {
+      "alias": "outlook_work",
+      "provider": "microsoft-graph",
+      "address": "you@example.com",
+      "displayName": "Work Outlook",
+      "enabled": false,
+      "oauth": {
+        "clientId": "microsoft-entra-application-client-id",
+        "tenantId": "common",
+        "scope": "https://graph.microsoft.com/Mail.Read offline_access",
+        "clientSecretRef": {
+          "type": "macos-keychain",
+          "service": "email-connector.outlook_work.client-secret",
+          "account": "oauth"
+        },
+        "refreshTokenRef": {
+          "type": "macos-keychain",
+          "service": "email-connector.outlook_work.refresh-token",
+          "account": "you@example.com"
+        }
+      }
+    }
+  ]
+}

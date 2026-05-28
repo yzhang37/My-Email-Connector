@@ -1,0 +1,26 @@
+{
+  "name": "email-connector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.",
+  "license": "UNLICENSED",
+  "bin": {
+    "email-connector": "./bin/email-connector.mjs"
+  },
+  "engines": {
+    "node": ">=16.13.0"
+  },
+  "scripts": {
+    "check": "node ./bin/email-connector.mjs --help >/dev/null && node test/run-tests.mjs",
+    "test": "node test/run-tests.mjs",
+    "validate": "npm run check"
+  },
+  "keywords": [
+    "codex",
+    "mcp",
+    "gmail",
+    "microsoft-graph",
+    "email"
+  ]
+}
