@@ -4,6 +4,15 @@ import path from "node:path";
 import { ConnectorError } from "./errors.mjs";
 import { mergePolicy } from "./policy.mjs";
 import { assertNoRawSecrets } from "./sanitize.mjs";
+import {
+  DEFAULT_SEQUENCE_MATCHER,
+  MATCH_MARKERS,
+  assertSequenceMatcher,
+  sequenceKey,
+} from "./sequence-matcher.mjs";
+
+const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const WORD_CHAR_RE = /[\p{Letter}\p{Number}]/u;
 
 export function expandHome(input) {
   if (!input || input === "~") {
@@ -48,7 +57,7 @@ export function loadConfig(configPath = defaultConfigPath()) {
   });
 }
 
-export function normalizeConfig(parsed, baseDir = process.cwd()) {
+export function normalizeConfig(parsed, baseDir = process.cwd(), options = {}) {
   if (!parsed || typeof parsed !== "object") {
     throw new ConnectorError("Config must be a JSON object.", { code: "INVALID_CONFIG" });
   }
@@ -71,12 +80,15 @@ export function normalizeConfig(parsed, baseDir = process.cwd()) {
 
   const aliases = new Set();
   const accounts = parsed.accounts.map((account) => normalizeAccount(account, aliases, baseDir));
+  const sequenceMatcher = options.sequenceMatcher || DEFAULT_SEQUENCE_MATCHER;
+  assertSequenceMatcher(sequenceMatcher);
 
   return {
     version: 1,
     policy: mergePolicy(parsed.policy),
     accounts,
-    baseDir
+    baseDir,
+    sequenceMatcher,
   };
 }
 
@@ -101,14 +113,24 @@ function normalizeAccount(account, aliases, baseDir) {
     throw new ConnectorError(`Unsupported provider for ${alias}.`, { code: "UNSUPPORTED_PROVIDER" });
   }
 
+  const address = String(account.address || "");
+  const displayName = account.displayName ? String(account.displayName) : alias;
+  const accountNames = normalizeAccountNames(account.accountNames);
+
   return Object.freeze({
     ...account,
     alias,
     provider,
-    address: String(account.address || ""),
-    displayName: account.displayName ? String(account.displayName) : alias,
-    accountNames: normalizeAccountNames(account.accountNames),
+    address,
+    displayName,
+    accountNames,
     enabled: account.enabled !== false,
+    selectorRules: compileAccountSelectorRules({
+      alias,
+      address,
+      displayName,
+      accountNames
+    }),
     baseDir
   });
 }
@@ -150,7 +172,7 @@ function providerCapabilities(provider) {
 export function getAccount(config, selector) {
   const account = resolveAccount(config, selector);
   if (!account) {
-    throw new ConnectorError("Unknown or disabled account selector.", {
+    throw new ConnectorError("Unknown or disabled account selector. Use an email address, alias, display name, configured accountNames entry, or a sentence containing one configured account rule.", {
       code: "UNKNOWN_ACCOUNT",
       safeDetails: { account: selector }
     });
@@ -159,47 +181,20 @@ export function getAccount(config, selector) {
 }
 
 export function resolveAccount(config, selector) {
-  const text = String(selector || "").trim();
-  if (!text) {
+  const searchSequence = tokenizeSearchText(selector);
+  if (searchSequence.length === 0) {
     return null;
   }
 
-  const enabled = config.accounts.filter((account) => account.enabled);
-  const exact = enabled.find((account) => account.alias === text);
-  if (exact) {
-    return exact;
-  }
-
-  const exactNormalized = findUniqueAccount(text, enabled, (account) => accountSelectors(account)
-    .some((candidate) => candidate.toLowerCase() === text.toLowerCase()));
-  if (exactNormalized) {
-    return exactNormalized;
-  }
-
-  const compactSelector = compactIdentifier(text);
-  if (compactSelector.length >= 2) {
-    const compactMatch = findUniqueAccount(text, enabled, (account) => accountSelectors(account)
-      .some((candidate) => compactIdentifier(candidate) === compactSelector));
-    if (compactMatch) {
-      return compactMatch;
+  const sequenceMatcher = config.sequenceMatcher || DEFAULT_SEQUENCE_MATCHER;
+  const matchedAccounts = [];
+  for (const account of config.accounts) {
+    if (!account.enabled) continue;
+    if (accountMatchesSearchSequence(account, searchSequence, sequenceMatcher)) {
+      matchedAccounts.push(account);
     }
   }
-
-  const selectorTokens = selectorSearchTokens(text);
-  if (selectorTokens.length > 0) {
-    const tokenMatches = enabled.filter((account) => {
-      const tokens = new Set(accountSearchTokens(account));
-      return selectorTokens.every((token) => tokens.has(token));
-    });
-    return uniqueOrAmbiguous(text, tokenMatches);
-  }
-
-  return null;
-}
-
-function findUniqueAccount(selector, accounts, predicate) {
-  const matches = accounts.filter(predicate);
-  return uniqueOrAmbiguous(selector, matches);
+  return uniqueOrAmbiguous(selector, matchedAccounts);
 }
 
 function uniqueOrAmbiguous(selector, matches) {
@@ -221,52 +216,164 @@ function uniqueOrAmbiguous(selector, matches) {
   });
 }
 
-function accountSelectors(account) {
-  return [
+function accountMatchesSearchSequence(account, searchSequence, sequenceMatcher) {
+  const selectorRules = account.selectorRules || compileAccountSelectorRules(account);
+  for (const ruleSequence of selectorRules) {
+    if (sequenceMatcher.contains(searchSequence, ruleSequence)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeSelectorText(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/gu, " ");
+}
+
+function compileAccountSelectorRules(account) {
+  const candidates = [
     account.alias,
     account.address,
     account.displayName,
-    ...account.accountNames
+    ...(account.accountNames || []),
   ].filter(Boolean);
-}
 
-function compactIdentifier(value) {
-  return String(value || "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "");
-}
-
-function selectorSearchTokens(value) {
-  return extractAsciiTokens(value)
-    .filter((token) => !GENERIC_SELECTOR_TOKENS.has(token));
-}
-
-function accountSearchTokens(account) {
-  return [
-    ...extractAsciiTokens(account.alias),
-    ...extractAsciiTokens(account.address),
-    ...extractAsciiTokens(account.displayName),
-    ...account.accountNames.flatMap((name) => extractAsciiTokens(name)),
-    ...providerTokens(account.provider)
-  ];
-}
-
-function extractAsciiTokens(value) {
-  return Array.from(new Set(String(value || "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .match(/[a-z0-9]+/g) || []));
-}
-
-function providerTokens(provider) {
-  if (provider === "gmail") {
-    return ["gmail", "google", "mail", "email", "mailbox"];
+  const dedup = new Set();
+  const compiled = [];
+  for (const candidate of candidates) {
+    const segments = tokenizeRuleText(candidate);
+    if (segments.length === 0) continue;
+    const key = sequenceKey(segments);
+    if (dedup.has(key)) continue;
+    dedup.add(key);
+    compiled.push(Object.freeze(segments));
   }
-  if (provider === "microsoft-graph") {
-    return ["outlook", "microsoft", "graph", "office", "office365", "mail", "email", "mailbox"];
-  }
-  return ["mail", "email", "mailbox"];
+  return Object.freeze(compiled);
 }
 
-const GENERIC_SELECTOR_TOKENS = new Set(["my", "the", "mail", "email", "mailbox", "account"]);
+function classifyChar(char) {
+  if (char.trim() === "") {
+    return "SPACE";
+  }
+  if (CJK_CHAR_RE.test(char)) {
+    return "CJK";
+  }
+  if (WORD_CHAR_RE.test(char)) {
+    return "WORD";
+  }
+  return "SEPARATOR";
+}
+
+export function tokenizeRuleText(value) {
+  return tokenizeMatchSequence(value);
+}
+
+export function tokenizeSearchText(value) {
+  return tokenizeMatchSequence(value);
+}
+
+function tokenizeMatchSequence(value) {
+  const normalized = normalizeSelectorText(value);
+  if (!normalized) {
+    return [];
+  }
+
+  const sequence = [];
+  let current = "";
+  let mode = null;
+  let pendingBoundary = null;
+  let lastTokenType = null;
+
+  const setPendingBoundary = (boundary) => {
+    if (boundary === "PUNCTUATION") {
+      pendingBoundary = boundary;
+      return;
+    }
+    if (pendingBoundary !== "PUNCTUATION") {
+      pendingBoundary = boundary;
+    }
+  };
+
+  const pushBoundary = (nextTokenType) => {
+    if (!lastTokenType) {
+      pendingBoundary = null;
+      return;
+    }
+    const boundary = resolveBoundary(lastTokenType, nextTokenType, pendingBoundary);
+    if (boundary) {
+      sequence.push(boundary);
+    }
+    pendingBoundary = null;
+  };
+
+  const flush = () => {
+    if (current) {
+      sequence.push(current);
+      lastTokenType = mode;
+    }
+    current = "";
+    mode = null;
+  };
+
+  for (const char of normalized) {
+    const type = classifyChar(char);
+
+    if (type === "SEPARATOR") {
+      flush();
+      if (lastTokenType) {
+        setPendingBoundary("PUNCTUATION");
+      }
+      continue;
+    }
+
+    if (type === "SPACE") {
+      flush();
+      if (lastTokenType) {
+        setPendingBoundary("SPACE");
+      }
+      continue;
+    }
+
+    if (type === "WORD") {
+      if (mode === "WORD") {
+        current += char;
+      } else {
+        flush();
+        pushBoundary("WORD");
+        mode = "WORD";
+        current = char;
+      }
+      continue;
+    }
+
+    // CJK
+    if (mode === "CJK") {
+      current += char;
+    } else {
+      flush();
+      pushBoundary("CJK");
+      mode = "CJK";
+      current = char;
+    }
+  }
+
+  flush();
+  return sequence;
+}
+
+function resolveBoundary(previousTokenType, nextTokenType, pendingBoundary) {
+  if (pendingBoundary === "PUNCTUATION") {
+    return MATCH_MARKERS.PUNCTUATION_SPLITTER;
+  }
+  if (previousTokenType !== nextTokenType && (pendingBoundary == null || pendingBoundary === "SPACE")) {
+    return MATCH_MARKERS.SCRIPT_BOUNDARY;
+  }
+  if (pendingBoundary === "SPACE") {
+    return MATCH_MARKERS.SPACE;
+  }
+  return null;
+}

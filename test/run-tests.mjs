@@ -4,10 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createConnector } from "../src/core.mjs";
-import { normalizeConfig } from "../src/config.mjs";
+import { normalizeConfig, tokenizeRuleText, tokenizeSearchText } from "../src/config.mjs";
 import { buildGoogleAuthUrl, listGoogleOAuthClients, upsertGmailAccountConfig, upsertGoogleOAuthClientConfig } from "../src/gmail-setup.mjs";
 import { handleRequest } from "../src/mcp-server.mjs";
 import { normalizeSnippet, sanitizeMessageBody } from "../src/sanitize.mjs";
+import { ACTIONS, FORBIDDEN_ACTIONS } from "../src/policy.mjs";
+import { MATCH_MARKERS, createNaiveSequenceMatcher } from "../src/sequence-matcher.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tests = [];
@@ -25,21 +27,42 @@ function mockConnector(policy = {}) {
         alias: "demo",
         provider: "mock",
         address: "demo@example.com",
-        mockFile: "fixtures/mock-mailbox.json"
-      }
-    ]
+        mockFile: "fixtures/mock-mailbox.json",
+      },
+    ],
   }, root);
   return createConnector({ config });
 }
 
 function connectorWithAccounts(accounts, policy = {}) {
-  const config = normalizeConfig({
-    version: 1,
-    policy,
-    accounts
-  }, root);
+  const config = normalizeConfig({ version: 1, policy, accounts }, root);
   return createConnector({ config });
 }
+
+function writeAllowedConnector(policyOverrides = {}) {
+  return mockConnector({
+    writeAllowlist: [
+      ACTIONS.LABEL_CREATE,
+      ACTIONS.MESSAGE_MOVE,
+      ACTIONS.MESSAGE_REMOVE_INBOX,
+      ACTIONS.MESSAGE_MARK_READ,
+      ACTIONS.MESSAGE_MARK_UNREAD,
+      ACTIONS.MESSAGE_STAR,
+      ACTIONS.MESSAGE_UNSTAR,
+      ACTIONS.MESSAGE_ARCHIVE,
+      ACTIONS.MESSAGE_MOVE_TO_REVIEW,
+      ACTIONS.MESSAGE_MOVE_TO_DELETION,
+      ACTIONS.DRAFT_CREATE,
+      ACTIONS.DRAFT_REPLACE,
+      ACTIONS.DRAFT_DELETE,
+    ],
+    ...policyOverrides,
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Existing tests (preserved)
+// ═══════════════════════════════════════════════════════════════════════════
 
 test("normalizes a mock account config", () => {
   const config = normalizeConfig({
@@ -49,9 +72,9 @@ test("normalizes a mock account config", () => {
         alias: "demo",
         provider: "mock",
         address: "demo@example.com",
-        mockFile: "fixtures/mock-mailbox.json"
-      }
-    ]
+        mockFile: "fixtures/mock-mailbox.json",
+      },
+    ],
   }, root);
 
   assert.equal(config.accounts[0].alias, "demo");
@@ -59,7 +82,7 @@ test("normalizes a mock account config", () => {
   assert.equal(config.policy.maxResultsLimit, 25);
 });
 
-test("normalizes configured natural account names", () => {
+test("normalizes configured account names", () => {
   const config = normalizeConfig({
     version: 1,
     accounts: [
@@ -69,9 +92,9 @@ test("normalizes configured natural account names", () => {
         address: "johnyin@bu.edu",
         displayName: "BU Gmail",
         accountNames: ["my BU mailbox", "school mail"],
-        mockFile: "fixtures/mock-mailbox.json"
-      }
-    ]
+        mockFile: "fixtures/mock-mailbox.json",
+      },
+    ],
   }, root);
 
   assert.deepEqual(config.accounts[0].accountNames, ["my BU mailbox", "school mail"]);
@@ -87,10 +110,10 @@ test("rejects raw secret-like config keys", () => {
         address: "a@example.com",
         oauth: {
           clientId: "public-client-id",
-          refreshToken: "raw-token"
-        }
-      }
-    ]
+          refreshToken: "raw-token",
+        },
+      },
+    ],
   }, root), /Raw secret-like config key/);
 });
 
@@ -99,8 +122,8 @@ test("rejects duplicate aliases", () => {
     version: 1,
     accounts: [
       { alias: "demo", provider: "mock" },
-      { alias: "demo", provider: "mock" }
-    ]
+      { alias: "demo", provider: "mock" },
+    ],
   }, root), /Duplicate account alias/);
 });
 
@@ -127,7 +150,7 @@ test("search requires a purpose by default", async () => {
   const connector = mockConnector();
   await assert.rejects(() => connector.search({
     account: "demo",
-    query: "contract"
+    query: "contract",
   }), /purpose/i);
 });
 
@@ -136,7 +159,7 @@ test("searches a mock mailbox by explicit account alias", async () => {
   const output = await connector.search({
     account: "demo",
     query: "contract",
-    purpose: "Find the latest project-related mail."
+    purpose: "Find the latest project-related mail.",
   });
   assert.equal(output.count, 1);
   assert.equal(output.results[0].id, "mock-001");
@@ -147,7 +170,7 @@ test("search accepts mailbox email address as account selector", async () => {
   const output = await connector.search({
     account: "demo@example.com",
     query: "contract",
-    purpose: "Find the latest project-related mail."
+    purpose: "Find the latest project-related mail.",
   });
   assert.equal(output.count, 1);
   assert.equal(output.results[0].account, "demo");
@@ -155,37 +178,232 @@ test("search accepts mailbox email address as account selector", async () => {
   assert.equal(output.results[0].accountDisplayName, "demo");
 });
 
-test("search accepts natural mailbox names as account selectors", async () => {
+test("search accepts configured account names and sentence selectors", async () => {
   const connector = connectorWithAccounts([
     {
       alias: "gmail_bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
-      accountNames: ["my BU mailbox", "school mail"],
-      mockFile: "fixtures/mock-mailbox.json"
-    }
+      accountNames: ["BU", "Boston University", "波士顿大学", "波大"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
   ]);
 
   const fromDisplayName = await connector.search({
     account: "BU Gmail",
     query: "contract",
-    purpose: "Find the latest project-related mail."
+    purpose: "Find the latest project-related mail.",
   });
-  const fromPunctuatedName = await connector.search({
-    account: "bu.gmail",
+  const fromLowercaseName = await connector.search({
+    account: "bu",
     query: "contract",
-    purpose: "Find the latest project-related mail."
+    purpose: "Find the latest project-related mail.",
   });
-  const fromMixedLanguageName = await connector.search({
-    account: "我的 BU 邮箱",
+  const fromSentence = await connector.search({
+    account: "For my BU account",
     query: "contract",
-    purpose: "Find the latest project-related mail."
+    purpose: "Find the latest project-related mail.",
+  });
+  const fromChineseName = await connector.search({
+    account: "波士顿大学",
+    query: "contract",
+    purpose: "Find the latest project-related mail.",
+  });
+  const fromShortChineseName = await connector.search({
+    account: "波大",
+    query: "contract",
+    purpose: "Find the latest project-related mail.",
   });
 
   assert.equal(fromDisplayName.results[0].account, "gmail_bu");
-  assert.equal(fromPunctuatedName.results[0].account, "gmail_bu");
-  assert.equal(fromMixedLanguageName.results[0].account, "gmail_bu");
+  assert.equal(fromLowercaseName.results[0].account, "gmail_bu");
+  assert.equal(fromSentence.results[0].account, "gmail_bu");
+  assert.equal(fromChineseName.results[0].account, "gmail_bu");
+  assert.equal(fromShortChineseName.results[0].account, "gmail_bu");
+});
+
+test("[samples] tokenizer examples from 中文规则.md", () => {
+  const { SPACE, PUNCTUATION_SPLITTER, SCRIPT_BOUNDARY } = MATCH_MARKERS;
+
+  assert.deepEqual(tokenizeRuleText("MeeBoss Internal"), ["meeboss", SPACE, "internal"]);
+
+  assert.deepEqual(tokenizeRuleText("bluorion.com"), ["bluorion", PUNCTUATION_SPLITTER, "com"]);
+  assert.deepEqual(tokenizeRuleText("bluorion,com"), ["bluorion", PUNCTUATION_SPLITTER, "com"]);
+  assert.deepEqual(tokenizeRuleText("bluorion/com"), ["bluorion", PUNCTUATION_SPLITTER, "com"]);
+  assert.deepEqual(tokenizeRuleText("bluorion-com"), ["bluorion", PUNCTUATION_SPLITTER, "com"]);
+  assert.deepEqual(tokenizeRuleText("bluorion com"), ["bluorion", SPACE, "com"]);
+
+  assert.deepEqual(tokenizeRuleText("BU大学"), ["bu", SCRIPT_BOUNDARY, "大学"]);
+  assert.deepEqual(tokenizeRuleText("BU 大学"), ["bu", SCRIPT_BOUNDARY, "大学"]);
+
+  assert.deepEqual(tokenizeRuleText("波士顿大学"), ["波士顿大学"]);
+  assert.deepEqual(tokenizeRuleText("波士顿 大学"), ["波士顿", SPACE, "大学"]);
+
+  assert.deepEqual(
+    tokenizeRuleText("机动战士高达Gundam UC宇宙世纪"),
+    ["机动战士高达", SCRIPT_BOUNDARY, "gundam", SPACE, "uc", SCRIPT_BOUNDARY, "宇宙世纪"],
+  );
+
+  assert.deepEqual(
+    tokenizeSearchText("For my MeeBoss account"),
+    ["for", SPACE, "my", SPACE, "meeboss", SPACE, "account"],
+  );
+});
+
+test("[samples] meeboss rule matching behavior", async () => {
+  const shortRuleConnector = connectorWithAccounts([
+    {
+      alias: "meeboss_short",
+      provider: "mock",
+      address: "short@example.com",
+      displayName: "MeeBoss Short",
+      accountNames: ["MeeBoss"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  const shortMatch = await shortRuleConnector.search({
+    account: "For my MeeBoss account",
+    query: "contract",
+    purpose: "Sample rule-match verification.",
+  });
+  assert.equal(shortMatch.results[0].account, "meeboss_short");
+
+  const longRuleConnector = connectorWithAccounts([
+    {
+      alias: "meeboss_internal_only",
+      provider: "mock",
+      address: "internal@example.com",
+      displayName: "MeeBoss Internal",
+      accountNames: ["MeeBoss Internal"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  await assert.rejects(() => longRuleConnector.search({
+    account: "For my MeeBoss account",
+    query: "contract",
+    purpose: "Sample rule-match verification.",
+  }), /Unknown or disabled account selector/);
+
+  const longMatch = await longRuleConnector.search({
+    account: "For my MeeBoss Internal account",
+    query: "contract",
+    purpose: "Sample rule-match verification.",
+  });
+  assert.equal(longMatch.results[0].account, "meeboss_internal_only");
+
+  const ambiguousAcrossAccounts = connectorWithAccounts([
+    {
+      alias: "meeboss_generic",
+      provider: "mock",
+      address: "generic@example.com",
+      displayName: "MeeBoss Generic",
+      accountNames: ["MeeBoss"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+    {
+      alias: "meeboss_internal",
+      provider: "mock",
+      address: "internal@example.com",
+      displayName: "MeeBoss Internal",
+      accountNames: ["MeeBoss Internal"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  await assert.rejects(() => ambiguousAcrossAccounts.search({
+    account: "For my MeeBoss Internal account",
+    query: "contract",
+    purpose: "Sample fail-closed verification.",
+  }), /matched multiple/);
+});
+
+test("[samples] fail closed is by distinct account, not rule count", async () => {
+  const sameAccountMultiRule = connectorWithAccounts([
+    {
+      alias: "bu",
+      provider: "mock",
+      address: "johnyin@bu.edu",
+      displayName: "BU",
+      accountNames: ["BU", "BU大学", "BU 大学"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  const output = await sameAccountMultiRule.search({
+    account: "BU大学",
+    query: "contract",
+    purpose: "Ensure same-account multi-rule match stays unique.",
+  });
+  assert.equal(output.results[0].account, "bu");
+});
+
+test("account selectors match punctuation-split domains and keep space phrase distinct", async () => {
+  const connector = connectorWithAccounts([
+    {
+      alias: "gmail_bluorion_com",
+      provider: "mock",
+      address: "zhenghang.yin@bluorion.com",
+      displayName: "Zhenghang Yin - bluorion.com",
+      accountNames: ["bluorion.com"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+    {
+      alias: "gmail_bluorion_phrase",
+      provider: "mock",
+      address: "phrase@example.com",
+      displayName: "BluOrion Phrase",
+      accountNames: ["bluorion com"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  const punctuationForm = await connector.search({
+    account: "bluorion.com",
+    query: "contract",
+    purpose: "Check punctuation-separated selector.",
+  });
+  assert.equal(punctuationForm.results[0].account, "gmail_bluorion_com");
+
+  const commaForm = await connector.search({
+    account: "bluorion,com",
+    query: "contract",
+    purpose: "Check punctuation-separated selector.",
+  });
+  assert.equal(commaForm.results[0].account, "gmail_bluorion_com");
+
+  const spaceForm = await connector.search({
+    account: "bluorion com",
+    query: "contract",
+    purpose: "Check space-separated selector.",
+  });
+  assert.equal(spaceForm.results[0].account, "gmail_bluorion_phrase");
+});
+
+test("account selector matching supports swappable sequence matcher strategies", async () => {
+  const config = normalizeConfig({
+    version: 1,
+    accounts: [
+      {
+        alias: "gmail_bu",
+        provider: "mock",
+        address: "johnyin@bu.edu",
+        displayName: "BU Gmail",
+        accountNames: ["BU"],
+        mockFile: "fixtures/mock-mailbox.json",
+      },
+    ],
+  }, root, { sequenceMatcher: createNaiveSequenceMatcher() });
+  const connector = createConnector({ config });
+
+  const output = await connector.search({
+    account: "For my BU account",
+    query: "contract",
+    purpose: "Verify injected matcher strategy.",
+  });
+  assert.equal(output.results[0].account, "gmail_bu");
 });
 
 test("cross-account search is fail-closed unless policy allows it", async () => {
@@ -193,7 +411,7 @@ test("cross-account search is fail-closed unless policy allows it", async () => 
   await assert.rejects(() => connector.search({
     all: true,
     query: "contract",
-    purpose: "Find the latest project-related mail."
+    purpose: "Find the latest project-related mail.",
   }), /disabled/);
 });
 
@@ -202,7 +420,7 @@ test("gets one mock message body and redacts obvious secrets", async () => {
   const output = await connector.getMessage({
     account: "demo",
     id: "mock-002",
-    purpose: "Inspect the setup note body."
+    purpose: "Inspect the setup note body.",
   });
   assert.equal(output.subject, "OAuth setup notes");
   assert.equal(output.bodyText.includes("should-be-redacted"), false);
@@ -215,80 +433,467 @@ test("get accepts mailbox display name as account selector", async () => {
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
-      mockFile: "fixtures/mock-mailbox.json"
-    }
+      mockFile: "fixtures/mock-mailbox.json",
+    },
   ]);
   const output = await connector.getMessage({
     account: "BU Gmail",
     id: "mock-002",
-    purpose: "Inspect the setup note body."
+    purpose: "Inspect the setup note body.",
   });
   assert.equal(output.subject, "OAuth setup notes");
   assert.equal(output.account, "gmail_bu");
   assert.equal(output.accountAddress, "johnyin@bu.edu");
 });
 
-test("ambiguous account selectors fail closed", async () => {
+test("duplicate exact account selectors fail closed", async () => {
   const connector = connectorWithAccounts([
     {
       alias: "gmail_bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
-      mockFile: "fixtures/mock-mailbox.json"
+      accountNames: ["shared mailbox"],
+      mockFile: "fixtures/mock-mailbox.json",
     },
     {
       alias: "gmail_personal",
       provider: "mock",
       address: "person@example.com",
       displayName: "Personal Gmail",
-      mockFile: "fixtures/mock-mailbox.json"
-    }
+      accountNames: ["shared mailbox"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
   ]);
   await assert.rejects(() => connector.search({
-    account: "gmail",
+    account: "shared mailbox",
     query: "contract",
-    purpose: "Find the latest project-related mail."
+    purpose: "Find the latest project-related mail.",
   }), /matched multiple/);
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Labels / folders
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("lists labels with default system labels", async () => {
+  const connector = writeAllowedConnector();
+  const output = await connector.listLabels({ account: "demo", purpose: "Inspect available labels." });
+  assert.ok(Array.isArray(output.labels));
+  const inbox = output.labels.find((l) => l.name === "INBOX");
+  assert.ok(inbox);
+  assert.equal(inbox.type, "system");
+});
+
+test("creates a user label", async () => {
+  const connector = writeAllowedConnector();
+  const output = await connector.createLabel({ account: "demo", name: "MyLabel", purpose: "Create test label." });
+  assert.ok(output.result.label.id);
+  assert.equal(output.result.label.name, "MyLabel");
+  assert.equal(output.result.label.type, "user");
+});
+
+test("creating duplicate label returns existing", async () => {
+  const connector = writeAllowedConnector();
+  const a = await connector.createLabel({ account: "demo", name: "Unique", purpose: "Creating a test label." });
+  const b = await connector.createLabel({ account: "demo", name: "Unique", purpose: "Creating same label again." });
+  assert.equal(a.result.label.id, b.result.label.id);
+});
+
+test("label create requires writeAllowlist", async () => {
+  const connector = mockConnector();
+  await assert.rejects(() =>
+    connector.createLabel({ account: "demo", name: "Test", purpose: "Should be blocked by policy." }),
+    /not allowed/,
+  );
+});
+
+test("moves message to a label", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.moveMessage({
+    account: "demo",
+    messageId: "mock-001",
+    labelId: "mock-label-1",
+    purpose: "Organize mail.",
+  });
+  assert.equal(result.ok, true);
+});
+
+test("removes message from inbox", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.removeFromInbox({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Archive test.",
+  });
+  assert.equal(result.ok, true);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Message organization
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("marks message as read", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.markRead({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Mark as read for testing.",
+  });
+  assert.equal(result.ok, true);
+});
+
+test("marks message as unread", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.markUnread({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Mark as unread for testing.",
+  });
+  assert.equal(result.ok, true);
+});
+
+test("stars a message", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.star({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Star the message.",
+  });
+  assert.equal(result.ok, true);
+});
+
+test("unstars a message", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.unstar({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Unstar the message.",
+  });
+  assert.equal(result.ok, true);
+});
+
+test("archives a message (remove from inbox)", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.archive({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Archive the message.",
+  });
+  assert.equal(result.ok, true);
+});
+
+test("moves message to review", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.moveToReview({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Move to review for testing.",
+  });
+  assert.equal(result.ok, true);
+  assert.ok(result.labelId);
+});
+
+test("moves message to deletion candidate", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.moveToDeletionCandidate({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Move to deletion candidate for testing.",
+  });
+  assert.equal(result.ok, true);
+  assert.ok(result.labelId);
+});
+
+test("org actions require writeAllowlist", async () => {
+  const connector = mockConnector();
+  await assert.rejects(() =>
+    connector.markRead({ account: "demo", messageId: "mock-001", purpose: "Should be blocked by policy." }),
+    /not allowed/,
+  );
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Drafts
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("creates a draft", async () => {
+  const connector = writeAllowedConnector();
+  const { result } = await connector.createDraft({
+    account: "demo",
+    to: ["alex@example.com"],
+    subject: "Test draft",
+    body: "Hello world.",
+    purpose: "Creating a test draft message.",
+  });
+  assert.ok(result.draft.id);
+});
+
+test("lists drafts", async () => {
+  const connector = writeAllowedConnector();
+  await connector.createDraft({ account: "demo", subject: "D1", body: "b1", purpose: "Creating first draft." });
+  await connector.createDraft({ account: "demo", subject: "D2", body: "b2", purpose: "Creating second draft." });
+  const output = await connector.listDrafts({ account: "demo", purpose: "Listing all drafts." });
+  assert.ok(output.drafts.length >= 2);
+});
+
+test("gets a draft by id", async () => {
+  const connector = writeAllowedConnector();
+  const { result: created } = await connector.createDraft({
+    account: "demo",
+    subject: "Gettable",
+    body: "content",
+    purpose: "Creating draft for retrieval test.",
+  });
+  const output = await connector.getDraft({ account: "demo", id: created.draft.id, purpose: "Retrieving the draft." });
+  assert.equal(output.draft.subject, "Gettable");
+  assert.equal(output.draft.body, "content");
+});
+
+test("replaces draft content", async () => {
+  const connector = writeAllowedConnector();
+  const { result: created } = await connector.createDraft({
+    account: "demo",
+    subject: "Old",
+    body: "old body",
+    purpose: "Creating draft to be replaced later.",
+  });
+  const { result } = await connector.replaceDraft({
+    account: "demo",
+    id: created.draft.id,
+    subject: "New",
+    body: "new body",
+    purpose: "Replacing the draft content now.",
+  });
+  assert.equal(result.ok, true);
+
+  const updated = await connector.getDraft({ account: "demo", id: created.draft.id, purpose: "Verifying replacement." });
+  assert.equal(updated.draft.subject, "New");
+  assert.equal(updated.draft.body, "new body");
+});
+
+test("deletes a draft with confirmation", async () => {
+  const connector = writeAllowedConnector();
+  const { result: created } = await connector.createDraft({
+    account: "demo",
+    subject: "To delete",
+    body: "bye",
+    purpose: "Creating a draft for deletion test.",
+  });
+  const { result } = await connector.deleteDraft({
+    account: "demo",
+    id: created.draft.id,
+    confirm: true,
+    purpose: "Deleting the draft now.",
+  });
+  assert.equal(result.ok, true);
+});
+
+test("draft delete requires confirm=true", async () => {
+  const connector = writeAllowedConnector();
+  await assert.rejects(() =>
+    connector.deleteDraft({ account: "demo", id: "any", confirm: false, purpose: "Attempting delete without confirm." }),
+    /confirmation/i,
+  );
+});
+
+test("draft create requires writeAllowlist", async () => {
+  const connector = mockConnector();
+  await assert.rejects(() =>
+    connector.createDraft({ account: "demo", subject: "s", body: "b", purpose: "Should be blocked by policy." }),
+    /not allowed/,
+  );
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Policy: forbidden actions
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("forbidden actions list includes send/delete/trash", () => {
+  assert.ok(FORBIDDEN_ACTIONS.includes("message.send"));
+  assert.ok(FORBIDDEN_ACTIONS.includes("message.delete"));
+  assert.ok(FORBIDDEN_ACTIONS.includes("message.trash"));
+  assert.ok(FORBIDDEN_ACTIONS.includes("raw.request"));
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Policy: dry-run
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("dry-run skips write execution", async () => {
+  const connector = writeAllowedConnector({ dryRun: true });
+  const output = await connector.markRead({
+    account: "demo",
+    messageId: "mock-001",
+    purpose: "Dry run should skip actual execution.",
+  });
+  assert.equal(output.dryRun, true);
+  assert.equal(output.result.dryRun, true);
+  assert.equal(output.result.action, ACTIONS.MESSAGE_MARK_READ);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Policy: requiresConfirmation
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("requiresConfirmation blocks writes without confirm", async () => {
+  const connector = writeAllowedConnector({ requiresConfirmation: true });
+  // The wrapper checks requiresConfirmation — but our current wrapper throws CONFIRMATION_REQUIRED
+  // only when policy.requiresConfirmation is true. Since we don't have a confirm param on
+  // markRead, it should be blocked.
+  await assert.rejects(
+    () => connector.markRead({ account: "demo", messageId: "mock-001", purpose: "Needs confirm." }),
+    /confirmation/i,
+  );
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Audit
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("audit records label create", async () => {
+  const connector = writeAllowedConnector();
+  await connector.createLabel({ account: "demo", name: "AuditTest", purpose: "Audit testing label creation." });
+  const audit = connector.listAudit();
+  const createEntry = audit.entries.find((e) => e.action === ACTIONS.LABEL_CREATE);
+  assert.ok(createEntry);
+  assert.equal(createEntry.outcome, "success");
+  assert.equal(createEntry.account, "demo@example.com");
+});
+
+test("audit records multiple actions", async () => {
+  const connector = writeAllowedConnector();
+  await connector.star({ account: "demo", messageId: "mock-001", purpose: "Star for audit test." });
+  await connector.archive({ account: "demo", messageId: "mock-001", purpose: "Archive for audit test." });
+  const audit = connector.listAudit();
+  const starEntry = audit.entries.find((e) => e.action === ACTIONS.MESSAGE_STAR);
+  const archiveEntry = audit.entries.find((e) => e.action === ACTIONS.MESSAGE_ARCHIVE);
+  assert.ok(starEntry);
+  assert.ok(archiveEntry);
+  assert.equal(starEntry.outcome, "success");
+  assert.equal(archiveEntry.outcome, "success");
+});
+
+test("health endpoint includes audit count", () => {
+  const connector = writeAllowedConnector();
+  const health = connector.health();
+  assert.equal(typeof health.auditCount, "number");
+});
+
+test("audit does not contain secret patterns", async () => {
+  const connector = writeAllowedConnector();
+  await connector.createLabel({ account: "demo", name: "SafeLabel", purpose: "Testing audit safety pattern check." });
+  const audit = connector.listAudit();
+  const text = JSON.stringify(audit);
+  assert.equal(text.includes("token"), false);
+  assert.equal(text.includes("password"), false);
+  assert.equal(text.includes("refresh_token"), false);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MCP tests (existing + new)
+// ═══════════════════════════════════════════════════════════════════════════
 
 test("MCP initialize advertises tool capability", async () => {
   const response = await handleRequest({
     jsonrpc: "2.0",
     id: 1,
     method: "initialize",
-    params: { protocolVersion: "2024-11-05" }
+    params: { protocolVersion: "2024-11-05" },
   }, mockConnector());
 
   assert.equal(response.result.serverInfo.name, "email-connector");
   assert.deepEqual(response.result.capabilities, { tools: {} });
 });
 
-test("MCP lists read-only tools with annotations", async () => {
+test("MCP lists all expected tools", async () => {
   const response = await handleRequest({
     jsonrpc: "2.0",
     id: 2,
-    method: "tools/list"
+    method: "tools/list",
   }, mockConnector());
 
-  const tool = response.result.tools.find((item) => item.name === "email_search");
-  assert.equal(tool.annotations.readOnlyHint, true);
-  assert.equal(tool.annotations.destructiveHint, false);
+  const names = response.result.tools.map((t) => t.name).sort();
+  assert.ok(names.includes("email_accounts_list"));
+  assert.ok(names.includes("email_search"));
+  assert.ok(names.includes("email_get_message"));
+  assert.ok(names.includes("email_labels_list"));
+  assert.ok(names.includes("email_label_create"));
+  assert.ok(names.includes("email_message_move"));
+  assert.ok(names.includes("email_message_remove_inbox"));
+  assert.ok(names.includes("email_mark_read"));
+  assert.ok(names.includes("email_star"));
+  assert.ok(names.includes("email_archive"));
+  assert.ok(names.includes("email_draft_create"));
+  assert.ok(names.includes("email_draft_list"));
+  assert.ok(names.includes("email_draft_get"));
+  assert.ok(names.includes("email_draft_delete"));
+  assert.ok(names.includes("email_audit_list"));
+
+  // Forbidden actions must not exist as tools
+  assert.ok(!names.includes("email_send"));
+  assert.ok(!names.includes("email_delete"));
+  assert.ok(!names.includes("email_trash"));
+  assert.ok(!names.includes("email_raw_request"));
+});
+
+test("MCP search tool has readOnlyHint annotation", async () => {
+  const response = await handleRequest({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/list",
+  }, mockConnector());
+
+  const search = response.result.tools.find((t) => t.name === "email_search");
+  assert.equal(search.annotations.readOnlyHint, true);
+  assert.equal(search.annotations.destructiveHint, false);
+});
+
+test("MCP draft_delete tool has destructiveHint annotation", async () => {
+  const response = await handleRequest({
+    jsonrpc: "2.0",
+    id: 4,
+    method: "tools/list",
+  }, mockConnector());
+
+  const del = response.result.tools.find((t) => t.name === "email_draft_delete");
+  assert.equal(del.annotations.destructiveHint, true);
+  assert.equal(del.annotations.readOnlyHint, false);
+});
+
+test("MCP write tools have readOnlyHint false", async () => {
+  const response = await handleRequest({
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/list",
+  }, mockConnector());
+
+  const writeTools = response.result.tools.filter((t) =>
+    [
+      "email_label_create", "email_message_move", "email_message_remove_inbox",
+      "email_mark_read", "email_mark_unread", "email_star", "email_unstar",
+      "email_archive", "email_move_to_review", "email_move_to_deletion_candidate",
+      "email_draft_create", "email_draft_replace", "email_draft_delete",
+    ].includes(t.name),
+  );
+  for (const t of writeTools) {
+    assert.equal(t.annotations.readOnlyHint, false, `${t.name} should not be readOnlyHint`);
+  }
 });
 
 test("MCP calls email_search and returns structured content", async () => {
   const response = await handleRequest({
     jsonrpc: "2.0",
-    id: 3,
+    id: 6,
     method: "tools/call",
     params: {
       name: "email_search",
       arguments: {
         account: "demo",
         query: "contract",
-        purpose: "Find the latest project-related mail."
-      }
-    }
+        purpose: "Find the latest project-related mail.",
+      },
+    },
   }, mockConnector());
 
   assert.equal(response.result.structuredContent.count, 1);
@@ -296,12 +901,45 @@ test("MCP calls email_search and returns structured content", async () => {
   assert.equal(response.result.structuredContent.results[0].accountAddress, "demo@example.com");
 });
 
+test("MCP calls email_labels_list", async () => {
+  const connector = writeAllowedConnector();
+  const response = await handleRequest({
+    jsonrpc: "2.0",
+    id: 7,
+    method: "tools/call",
+    params: {
+      name: "email_labels_list",
+      arguments: { account: "demo", purpose: "List labels via MCP." },
+    },
+  }, connector);
+
+  assert.ok(response.result.structuredContent.labels);
+  const inbox = response.result.structuredContent.labels.find((l) => l.name === "INBOX");
+  assert.ok(inbox);
+});
+
+test("MCP calls email_audit_list", async () => {
+  const connector = writeAllowedConnector();
+  const response = await handleRequest({
+    jsonrpc: "2.0",
+    id: 8,
+    method: "tools/call",
+    params: { name: "email_audit_list", arguments: {} },
+  }, connector);
+
+  assert.ok(Array.isArray(response.result.structuredContent.entries));
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Gmail setup tests (existing, preserved)
+// ═══════════════════════════════════════════════════════════════════════════
+
 test("Gmail setup auth URL requests offline readonly access with PKCE", () => {
   const url = new URL(buildGoogleAuthUrl({
     clientId: "client-id",
     redirectUri: "http://127.0.0.1:5000/oauth2callback",
     state: "state",
-    codeChallenge: "challenge"
+    codeChallenge: "challenge",
   }));
 
   assert.equal(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
@@ -323,13 +961,13 @@ test("Gmail setup config upsert writes only secret refs", async () => {
       refreshTokenRef: {
         type: "macos-keychain",
         service: "email-connector.gmail_test.refresh-token",
-        account: "you@example.com"
+        account: "you@example.com",
       },
       clientSecretRef: {
         type: "macos-keychain",
         service: "email-connector.gmail_test.client-secret",
-        account: "oauth"
-      }
+        account: "oauth",
+      },
     });
 
     const text = await fs.promises.readFile(configPath, "utf8");
@@ -354,8 +992,8 @@ test("Gmail setup stores reusable OAuth client profiles without raw secrets", as
       clientSecretRef: {
         type: "macos-keychain",
         service: "email-connector.oauth.gmail.main.client-secret",
-        account: "oauth"
-      }
+        account: "oauth",
+      },
     });
     upsertGmailAccountConfig({
       configPath,
@@ -367,8 +1005,8 @@ test("Gmail setup stores reusable OAuth client profiles without raw secrets", as
       refreshTokenRef: {
         type: "macos-keychain",
         service: "email-connector.gmail_test.refresh-token",
-        account: "you@example.com"
-      }
+        account: "you@example.com",
+      },
     });
 
     const text = await fs.promises.readFile(configPath, "utf8");
@@ -395,11 +1033,11 @@ test("Gmail setup can derive reusable OAuth clients from existing accounts", () 
           clientSecretRef: {
             type: "macos-keychain",
             service: "email-connector.gmail_existing.client-secret",
-            account: "oauth"
-          }
-        }
-      }
-    ]
+            account: "oauth",
+          },
+        },
+      },
+    ],
   });
 
   assert.equal(clients.length, 1);
@@ -408,8 +1046,15 @@ test("Gmail setup can derive reusable OAuth clients from existing accounts", () 
   assert.equal(clients[0].clientId, "client-id");
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Run
+// ═══════════════════════════════════════════════════════════════════════════
+
+const runnerOptions = parseRunnerOptions(process.argv.slice(2));
+const selectedTests = selectTests(tests, runnerOptions);
+
 let failed = 0;
-for (const item of tests) {
+for (const item of selectedTests) {
   try {
     await item.fn();
     process.stdout.write(`ok - ${item.name}\n`);
@@ -423,5 +1068,38 @@ for (const item of tests) {
 if (failed > 0) {
   process.exitCode = 1;
 } else {
-  process.stdout.write(`${tests.length} tests passed\n`);
+  process.stdout.write(`${selectedTests.length} tests passed\n`);
+}
+
+function parseRunnerOptions(argv) {
+  const options = { samplesOnly: false, grep: null };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--samples") {
+      options.samplesOnly = true;
+      continue;
+    }
+    if (arg === "--grep") {
+      const pattern = argv[index + 1];
+      if (!pattern) {
+        throw new Error("Missing value for --grep.");
+      }
+      options.grep = new RegExp(pattern, "u");
+      index += 1;
+      continue;
+    }
+    throw new Error(`Unknown test runner option: ${arg}`);
+  }
+  return options;
+}
+
+function selectTests(allTests, options) {
+  let selected = allTests;
+  if (options.samplesOnly) {
+    selected = selected.filter((item) => item.name.includes("[samples]"));
+  }
+  if (options.grep) {
+    selected = selected.filter((item) => options.grep.test(item.name));
+  }
+  return selected;
 }

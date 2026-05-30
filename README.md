@@ -18,7 +18,9 @@ No send, delete, archive, label, or mark-read operations are implemented.
 - Explicit account selection without leaking implementation details. Agents can
   pass `account: "you@example.com"`, a display name, a configured
   `accountNames` entry, or the internal alias instead of relying on an active
-  connector account.
+  connector account. Account selector matching is closed-world: configured
+  names are explicit rules, not fuzzy search hints. The tokenizer and
+  swappable sequence-matcher design is documented in `中文规则.md`.
 - Fail-closed cross-account search. `all=true` works only when local policy
   enables it.
 - Secrets stay out of prompts. Config contains secret references, not token
@@ -45,6 +47,12 @@ Run validation:
 
 ```bash
 npm run validate
+```
+
+Run only the pre-set account-matching/tokenizer samples:
+
+```bash
+npm run test:samples
 ```
 
 ## Codex MCP Setup
