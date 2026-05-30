@@ -6,6 +6,7 @@ import {
   explainPermissionDenial,
   explainConfirmationRequired,
 } from "./permissions.mjs";
+import { readSecureStore } from "./secure-store.mjs";
 
 // ── Action registry ────────────────────────────────────────────────────────
 
@@ -77,10 +78,27 @@ export function mergePolicy(policy = {}) {
     ...policy,
   };
 
-  // Normalize permissions sub-object
-  merged.permissions = normalizeGlobalPermissions(
-    policy.permissions || DEFAULT_POLICY.permissions,
-  );
+  // Global permissions: check permissionsRef first.
+  if (policy.permissionsRef) {
+    const ref = policy.permissionsRef;
+    if (ref.type === "macos-keychain") {
+      const result = readSecureStore(ref.service, ref.account);
+      if (result.ok) {
+        merged.permissions = normalizeGlobalPermissions(result.data);
+        merged._permissionsSource = "secureStore";
+      } else {
+        // Read failed → mark as broken.
+        merged.permissions = normalizeGlobalPermissions({});
+        merged._permissionsSource = "secureStore-broken";
+      }
+    }
+  } else {
+    // Fallback: inline permissions or default.
+    merged.permissions = normalizeGlobalPermissions(
+      policy.permissions || DEFAULT_POLICY.permissions,
+    );
+    merged._permissionsSource = "localFile";
+  }
 
   return merged;
 }
@@ -134,6 +152,14 @@ export function assertExplicitAccount({ account, all }, config) {
 // ── Write guards ───────────────────────────────────────────────────────────
 
 export function assertWriteAllowed(action, policy, accountPermissions) {
+  // Global permissionsRef broken → fail all actions.
+  if (policy._permissionsSource === "secureStore-broken") {
+    throw new ConnectorError(
+      "Global permissionsRef is set but the secure store record cannot be read. Repair global permissions.",
+      { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
+    );
+  }
+
   // Always block actions that don't exist as commands (send, delete, raw, etc.).
   if (FORBIDDEN_ACTIONS.includes(action)) {
     throw new ConnectorError(

@@ -92,6 +92,14 @@ export function createConnector(options = {}) {
       guard("email_search");
       requirePurpose(input.purpose, config.policy);
       assertExplicitAccount(input, config);
+
+      // Global permissionsRef broken → fail all actions
+      if (config.policy._permissionsSource === "secureStore-broken") {
+        throw new ConnectorError(
+          "Global permissionsRef is set but the secure store record cannot be read.",
+          { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
+        );
+      }
       const maxResults = clampMaxResults(input.maxResults, config.policy);
       const accounts = input.all === true
         ? config.accounts.filter((account) => account.enabled)
@@ -138,6 +146,15 @@ export function createConnector(options = {}) {
     async getMessage(input) {
       guard("email_get_message");
       requirePurpose(input.purpose, config.policy);
+
+      // Global permissionsRef broken → fail all actions
+      if (config.policy._permissionsSource === "secureStore-broken") {
+        throw new ConnectorError(
+          "Global permissionsRef is set but the secure store record cannot be read.",
+          { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
+        );
+      }
+
       const { account, provider } = providerFor(input.account);
 
       // permissionsRef broken → CONFIG_ERROR

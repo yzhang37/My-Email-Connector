@@ -1045,6 +1045,30 @@ test("permissionsRef broken blocks getMessage", async () => {
   );
 });
 
+test("global permissionsRef broken blocks all actions", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      policy: {
+        permissionsRef: { type: "macos-keychain", service: "does.not.exist.global", account: "global" },
+        requirePurpose: false,
+      },
+      accounts: [{
+        accountId: "demo",
+        provider: "mock",
+        address: "demo@example.com",
+        accountSelectorRules: ["demo"],
+        mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true, allowedActions: ["message.search"], confirmationRequired: [], deniedActions: [] },
+      }],
+    }),
+  });
+  await assert.rejects(
+    () => connector.search({ account: "demo", query: "test", purpose: "test global broken ref" }),
+    (e) => e.code === "CONFIG_ERROR",
+  );
+});
+
 test("MCP tools include emergency stop tools", async () => {
   const connector = mockConnector();
   const resp = await handleRequest(
