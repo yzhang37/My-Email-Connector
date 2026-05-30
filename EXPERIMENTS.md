@@ -148,3 +148,55 @@ Validation:
   - Validation was offline/mock-based only. It did not access Gmail,
     Microsoft Graph, Keychain secret values, live OAuth, or live mailbox state.
   - Result: 64 tests passed.
+
+## 2026-05-30 - Per-Account Permissions Plan Review
+
+Context:
+
+- User asked whether the commit sequence `162f53f`, `dd69496`, `6675938`,
+  `9fd226b`, `8a8043f`, `c60b8f2`, `89d923b` completed the behavior defined in
+  `Per-Account Permissions Plan.md`.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, and recent `EXPERIMENTS.md` entries.
+- Inspected `Per-Account Permissions Plan.md`, the listed commits in reverse
+  chronological UI order (oldest to newest), and current implementation files:
+  `src/permissions.mjs`, `src/policy.mjs`, `src/actions.mjs`,
+  `src/core.mjs`, `src/config.mjs`, `src/emergency-stop.mjs`,
+  `src/pending-actions.mjs`, `src/scope-check.mjs`,
+  `src/permissions-cli.mjs`, `src/mcp-server.mjs`, and tests.
+- Ran validation with `env HOME=/private/tmp/email-connector-validate-home npm
+  run validate`.
+
+Observation path and harness side effects:
+
+- Validation was offline/mock-based. It did not access Gmail, Microsoft Graph,
+  live OAuth, Keychain secret values, or live mailbox state.
+- `HOME` was redirected to `/private/tmp/email-connector-validate-home` so
+  Emergency Stop test state would not modify the operator's real
+  `~/.email-connector` directory.
+- The npm harness ran `node ./bin/email-connector.mjs --help >/dev/null` and
+  `node test/run-tests.mjs`.
+
+Result:
+
+- `npm run validate` passed with 86 tests.
+- The commit series implements a permission model foundation, Emergency Stop
+  file-backed status, a pending-action store, an isolated Gmail scope checker,
+  and admin CLI show/evaluate/set/unset/reset/repair paths.
+- The full plan is not complete at HEAD `89d923b`. The plan itself still marks
+  phase 7 (`promote-to-secure-store`) and phase 8 (new MCP send/trash tools) as
+  pending, and phase 3 remains marked "in progress" in the progress table.
+- Source review found additional gaps versus the plan: read commands are not
+  gated by per-account permissions, `permissionsRef` is not actually resolved
+  from secure store, insecure local permission warnings are not emitted,
+  Emergency Stop is local-file backed and corrupted state falls open to disabled,
+  pending-action confirmation only consumes and returns an entry instead of
+  re-running the full gate and executing the bound action, and provider scope
+  checks are not integrated into the connector execution path.
+
+Conclusion:
+
+- The final commit does not complete `Per-Account Permissions Plan.md`; it is a
+  partial implementation with passing offline tests for the covered slices.

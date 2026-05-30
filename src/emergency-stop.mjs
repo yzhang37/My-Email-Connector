@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,44 +7,162 @@ import { expandHome } from "./config.mjs";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Emergency Stop — connector-level kill switch
+//
+// Primary storage: macOS Keychain (secure, Agent cannot modify).
+// Three states:
+//   1. Missing (first run) → auto-create enabled=false
+//   2. Present & valid → respect enabled value
+//   3. Corrupt / unreadable → fail closed (treat as emergency stop active)
 // ═══════════════════════════════════════════════════════════════════════════
 
-const STATE_FILE = path.resolve(expandHome("~/.email-connector/emergency-stop.json"));
+const KEYCHAIN_SERVICE = "email-connector.emergency-stop";
+const KEYCHAIN_ACCOUNT = "emergency-stop";
+
+// Dev-only local file fallback (for non-macOS or explicit debug mode).
+const DEV_FILE = path.resolve(expandHome("~/.email-connector/emergency-stop.json"));
+
+function isMacOS() {
+  return os.platform() === "darwin";
+}
 
 function defaultState() {
+  return { enabled: false, reason: null, enabledAt: null, enabledBy: null };
+}
+
+// ── Keychain I/O ───────────────────────────────────────────────────────────
+
+function readFromKeychain() {
+  const result = spawnSync(
+    "security",
+    ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
+    { encoding: "utf8", timeout: 5000 },
+  );
+
+  if (result.status !== 0) {
+    const stderr = (result.stderr || "").trim();
+    // "not found" → missing record
+    if (stderr.includes("could not be found") || stderr.includes("The specified item could not be found")) {
+      return { found: false };
+    }
+    // Any other error → corrupt / unreadable
+    return { found: true, error: stderr.slice(0, 200) };
+  }
+
+  const raw = (result.stdout || "").trimEnd();
+  if (!raw) {
+    return { found: true, error: "empty value" };
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    return { found: true, data: parsed };
+  } catch {
+    return { found: true, error: "invalid JSON", raw: raw.slice(0, 100) };
+  }
+}
+
+function writeToKeychain(data) {
+  // Delete existing item first (idempotent write).
+  spawnSync(
+    "security",
+    ["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT],
+    { timeout: 5000 },
+  );
+
+  const json = JSON.stringify(data);
+  const result = spawnSync(
+    "security",
+    [
+      "add-generic-password",
+      "-s", KEYCHAIN_SERVICE,
+      "-a", KEYCHAIN_ACCOUNT,
+      "-w", json,
+      "-U", // update if exists
+    ],
+    { encoding: "utf8", timeout: 5000 },
+  );
+
+  return result.status === 0;
+}
+
+// ── State accessors ────────────────────────────────────────────────────────
+
+function readState() {
+  if (!isMacOS()) {
+    // Non-macOS: use local file.
+    return readDevFile();
+  }
+
+  const result = readFromKeychain();
+
+  // Missing → first run, return default.
+  if (!result.found) {
+    return { ...defaultState(), _source: "keychain", _status: "first-run" };
+  }
+
+  // Corrupt → treat as fail-closed.
+  if (result.error) {
+    return {
+      enabled: true,
+      reason: `Emergency Stop record is corrupted: ${result.error}`,
+      enabledAt: new Date().toISOString(),
+      enabledBy: "system",
+      _source: "keychain",
+      _status: "corrupt",
+    };
+  }
+
+  // Valid.
   return {
-    enabled: false,
-    reason: null,
-    enabledAt: null,
-    enabledBy: null,
+    enabled: result.data.enabled === true,
+    reason: typeof result.data.reason === "string" ? result.data.reason : null,
+    enabledAt: typeof result.data.enabledAt === "string" ? result.data.enabledAt : null,
+    enabledBy: typeof result.data.enabledBy === "string" ? result.data.enabledBy : null,
+    _source: "keychain",
+    _status: "ok",
   };
 }
 
-function readState() {
+function writeState(next) {
+  if (!isMacOS()) {
+    writeDevFile(next);
+    return;
+  }
+  writeToKeychain({
+    enabled: next.enabled,
+    reason: next.reason || null,
+    enabledAt: next.enabledAt || null,
+    enabledBy: next.enabledBy || null,
+  });
+}
+
+// ── Dev file fallback (non-macOS) ──────────────────────────────────────────
+
+function readDevFile() {
   try {
-    const raw = fs.readFileSync(STATE_FILE, "utf8");
+    const raw = fs.readFileSync(DEV_FILE, "utf8");
     const parsed = JSON.parse(raw);
     return {
       enabled: parsed.enabled === true,
       reason: typeof parsed.reason === "string" ? parsed.reason : null,
       enabledAt: typeof parsed.enabledAt === "string" ? parsed.enabledAt : null,
       enabledBy: typeof parsed.enabledBy === "string" ? parsed.enabledBy : null,
+      _source: "localFile",
+      _status: "ok",
     };
   } catch {
-    return defaultState();
+    return { ...defaultState(), _source: "localFile", _status: "first-run" };
   }
 }
 
-function writeState(state) {
-  const dir = path.dirname(STATE_FILE);
+function writeDevFile(data) {
+  const dir = path.dirname(DEV_FILE);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), "utf8");
+  fs.writeFileSync(DEV_FILE, JSON.stringify(data, null, 2), "utf8");
 }
 
-/**
- * Check if Emergency Stop is active. Throws if so.
- * Only email_connector_status and email_emergency_stop_enable bypass this.
- */
+// ── Public API ─────────────────────────────────────────────────────────────
+
 export function assertNotEmergencyStopped(callingTool) {
   const bypassTools = ["email_connector_status", "email_emergency_stop_enable", "email_pending_action_confirm"];
   if (bypassTools.includes(callingTool)) {
@@ -55,22 +174,21 @@ export function assertNotEmergencyStopped(callingTool) {
     return;
   }
 
-  throw new ConnectorError(
-    "Email Connector Emergency Stop is enabled. All mailbox commands are blocked. A local plugin administrator must manually disable Emergency Stop before mailbox access can resume.",
-    {
-      code: "CONNECTOR_EMERGENCY_STOP",
-      safeDetails: {
-        effectiveDecision: "DENY",
-        decisionSources: ["globalEmergencyStop"],
-        emergencyStopReason: state.reason,
-      },
+  const message = state._status === "corrupt"
+    ? "Email Connector Emergency Stop record is corrupted or unreadable. All mailbox commands are blocked until a local administrator repairs the record in Keychain Access."
+    : "Email Connector Emergency Stop is enabled. All mailbox commands are blocked. A local plugin administrator must manually disable Emergency Stop before mailbox access can resume.";
+
+  throw new ConnectorError(message, {
+    code: "CONNECTOR_EMERGENCY_STOP",
+    safeDetails: {
+      effectiveDecision: "DENY",
+      decisionSources: ["globalEmergencyStop"],
+      emergencyStopReason: state.reason,
+      emergencyStopStatus: state._status,
     },
-  );
+  });
 }
 
-/**
- * Enable Emergency Stop. Idempotent.
- */
 export function enableEmergencyStop({ reason, enabledBy = "mcp" } = {}) {
   const current = readState();
   const wasAlready = current.enabled;
@@ -94,9 +212,6 @@ export function enableEmergencyStop({ reason, enabledBy = "mcp" } = {}) {
   };
 }
 
-/**
- * Disable Emergency Stop. Only callable from admin CLI (not MCP).
- */
 export function disableEmergencyStop() {
   const current = readState();
   const wasEnabled = current.enabled;
@@ -113,9 +228,14 @@ export function disableEmergencyStop() {
   };
 }
 
-/**
- * Return current Emergency Stop status.
- */
 export function emergencyStopStatus() {
-  return Object.freeze(readState());
+  const state = readState();
+  return Object.freeze({
+    enabled: state.enabled,
+    reason: state.reason,
+    enabledAt: state.enabledAt,
+    enabledBy: state.enabledBy,
+    source: state._source || "unknown",
+    status: state._status || "ok",
+  });
 }
