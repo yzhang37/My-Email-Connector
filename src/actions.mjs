@@ -11,7 +11,7 @@ import {
 
 // Wrap every connector write action with policy gate + audit + dry-run.
 // Read actions also pass through for audit but skip allowlist/confirmation.
-export function actionWrapper({ action, accountAddress, purpose, policy, accountPermissions }) {
+export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions }) {
   const auditor = sharedAuditor();
 
   // Build warnings if permissions come from insecure source
@@ -37,7 +37,7 @@ export function actionWrapper({ action, accountAddress, purpose, policy, account
       } catch (e) {
         if (e.code === "CONFIRMATION_REQUIRED") {
           const pending = createPendingAction({
-            accountId: accountAddress,
+            accountId: accountId || accountAddress,
             action,
             targetIds,
             purpose,

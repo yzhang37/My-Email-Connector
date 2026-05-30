@@ -59,6 +59,7 @@ export function createConnector(options = {}) {
     return actionWrapper({
       action,
       accountAddress: account.address,
+      accountId: account.accountId,
       purpose,
       policy: config.policy,
       accountPermissions: account.permissions || null,
@@ -360,11 +361,12 @@ export function createConnector(options = {}) {
 
       const { entry } = result;
 
-      // Re-run full gate: account resolver
-      let account;
-      try {
-        account = getAccount(config, entry.accountId);
-      } catch {
+      // Re-run full gate: account resolver (direct accountId lookup)
+      let account = config.accounts.find((a) => a.accountId === entry.accountId);
+      if (!account) {
+        account = config.accounts.find((a) => a.address && a.address.toLowerCase() === String(entry.accountId).toLowerCase());
+      }
+      if (!account) {
         return { ok: false, errorCode: "ACCOUNT_NOT_FOUND", message: "The account for this pending action no longer exists." };
       }
 
@@ -377,16 +379,20 @@ export function createConnector(options = {}) {
         };
       }
 
-      // Re-run permission check
+      // Re-run permission check (CONFIRM → treat as ALLOW since user already confirmed)
       if (account.permissions) {
         try {
           assertWriteAllowed(entry.action, config.policy, account.permissions);
         } catch (e) {
-          return {
-            ok: false,
-            errorCode: e.code || "PERMISSION_DENIED",
-            message: `Confirmation rejected: ${e.message}`,
-          };
+          if (e.code === "CONFIRMATION_REQUIRED") {
+            // User already confirmed via pendingActionId — proceed.
+          } else {
+            return {
+              ok: false,
+              errorCode: e.code || "PERMISSION_DENIED",
+              message: `Confirmation rejected: ${e.message}`,
+            };
+          }
         }
       }
 
