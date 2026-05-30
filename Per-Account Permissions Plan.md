@@ -1,6 +1,6 @@
 # Per-Account Permissions Design
 
-**状态：草案 v4，待审批。**
+**状态： v5**
 
 ## 核心模型
 
@@ -18,15 +18,22 @@ global 的 allow/confirm/deny 全部不参与该账号的权限计算。
 ## 数据结构
 
 ```json
-// 全局
+// 全局（runtime source 是 secure store，local inline 仅用于 bootstrap/promote）
 {
   "policy": {
-    "permissions": {
-      "allowedActions": ["message.search", "message.get"],
-      "confirmationRequired": ["draft.delete"],
-      "deniedActions": ["message.send"]
+    "permissionsRef": {
+      "type": "macos-keychain",
+      "service": "email-connector.permissions.global",
+      "account": "global"
     }
   }
+}
+
+// 逻辑 schema（无论存在本地还是 Keychain，内容结构一致）
+{
+  "allowedActions": ["message.search", "message.get"],
+  "confirmationRequired": ["draft.delete"],
+  "deniedActions": ["message.send"]
 }
 
 // 每账号
@@ -45,9 +52,10 @@ global 的 allow/confirm/deny 全部不参与该账号的权限计算。
 
 ## 解析规则
 
-### 1. `permissions` 字段缺失
+### 1. 账号 `permissions` 字段缺失
 
-→ **CONFIG_ERROR**。账号 runtime disabled。
+- 如果账号有 `permissionsRef` → 正常（从 secure store 读，inline permissions 缺失是预期）
+- 如果账号既无 `permissionsRef` 也无 inline `permissions` → **CONFIG_ERROR**
 
 ### 2. `permissions` 存在但为空 `{}`
 
@@ -64,8 +72,13 @@ message 说明"继承的全局权限为空"。
 
 ### 5. global permissions 缺字段
 
-`policy.permissions` 缺失或为 `{}` → 合法，等价于全局空模板。
-子字段缺失均按空数组处理。
+逻辑 schema 缺字段或缺记录 → 合法。
+
+**First Run（secure-store record 不存在）**→ 自动创建空模板。
+
+**已存在但缺字段** → 补空数组，输出 GLOBAL_PERMISSIONS_REPAIRED warning。
+
+**已存在但 JSON 完全损坏 / 不可读** → CONFIG_ERROR，不静默吞。
 
 ### 6. 合并规则
 
@@ -98,6 +111,34 @@ if effective == unset:
 如果将来有永远不能放开的动作，单独加 `systemDeniedActions`，
 不要塞进 global permissions——因为 `inheritGlobal: false` 可以绕过。
 
+## 权限存储
+
+### 三条独立 secure-store record
+
+```
+email-connector.permissions.global        ← global permissions
+email-connector.emergency-stop            ← Emergency Stop 状态
+email-connector.permissions.account.<id>  ← 每账号 permissions
+```
+
+### permissionsRef 优先于 inline
+
+```
+permissionsRef 存在 → 只读 secure store，忽略 inline permissions
+permissionsRef 存在但读取失败 / 记录缺失 / JSON 损坏 → CONFIG_ERROR，绝不 fallback 到 inline
+
+permissionsRef 缺失 → 读 local file → 每次 command 输出 INSECURE_LOCAL_PERMISSION_STORE warning
+
+判断依据是 effective permission chain 是否使用了 localFile，而非只看当前账号：
+- 账号 local + global secure → warning（账号权限来自 local file）
+- 账号 secure + global secure → 不 warning
+```
+
+Global permissions 和 Emergency Stop 强制存 secure store。
+账号权限可临时使用 local file（vibe coding），但每次 command 必须 warning。
+
+Emergency Stop 记录**不参与启动自动修复**（见下节）。
+
 ## 执行流程
 
 ```
@@ -123,7 +164,8 @@ command
 
 ## Emergency Stop（单向保险丝）
 
-Emergency Stop 不是权限矩阵的一部分，而是最外层总闸。`permissions evaluate` 忽略它。
+Emergency Stop 是独立 secure-store record，不混在 global permissions 里。
+`permissions evaluate` 忽略它。
 
 ### 优先级
 
@@ -133,6 +175,32 @@ emergencyStop > permission deny > permission confirm > permission allow > unset 
 
 开启后**所有 mailbox command** 直接返回 CONNECTOR_EMERGENCY_STOP，不过 account resolver。
 唯一允许绕过的 MCP tool：`email_connector_status`、`email_emergency_stop_enable`。
+
+**`email_connector_status` 在 Emergency Stop 损坏时也必须能运行。**
+它不修、不关 Emergency Stop，只报告状态（含 invalid/unreadable），
+免得用户所有邮箱命令都挂掉却不知道为什么。
+
+### 三态规则
+
+**First Run（record 不存在）**
+
+→ 自动创建 `enabled=false`。正常启动，不断电。
+
+**正常断电（enabled=true）**
+
+→ 所有 mailbox command 返回 CONNECTOR_EMERGENCY_STOP。
+
+**损坏状态（record 存在但格式损坏 / 不可读）**
+
+→ **fail closed**。所有 mailbox command 阻断。不自动修复成 false。
+→ 提示管理员手动修复：
+
+```
+macOS: 打开 Keychain Access，找到 email-connector.emergency-stop，删除或修复。
+Windows: 打开凭据管理器，找到 Email Connector emergency stop 凭据，删除或修复。
+```
+
+管理员删除该 record 后，下一次启动按 First Run 处理，重新创建 `enabled=false`。
 
 ### 单向保险丝
 
@@ -229,7 +297,24 @@ message: "This account inherits global permissions, but message.send is not conf
 
 **pendingActionId 必须绑定不可篡改的操作内容：** accountId、action、targetIds、
 recipient/to/cc/bcc、subject/body hash、createdAt、expiresAt、purpose。
-确认时校验所有字段一致。
+**single-use**：确认后立即失效，不能重复使用。
+**过期即失效**：超过 expiresAt 的 pendingActionId 作废。
+
+**确认时必须重新跑完整 gate：**
+
+```
+confirm pending action
+→ emergencyStop check
+→ account still valid
+→ permission resolver again
+→ provider scope/capability check again
+→ pendingActionId bound content match
+→ execute
+```
+
+**确认命令：** `email_pending_action_confirm(pendingActionId)`。
+确认失败（权限变更、Emergency Stop 开启等）不得自动重新生成 pendingActionId。
+```
 
 | 字段 | 说明 |
 |---|---|
@@ -258,6 +343,7 @@ recipient/to/cc/bcc、subject/body hash、createdAt、expiresAt、purpose。
 
 ```
 email_emergency_stop_enable(reason)    ← 单向开启
+email_pending_action_confirm(id)        ← 确认待执行动作
 email_connector_status                 ← 只读状态
 ```
 
@@ -268,7 +354,8 @@ email-connector permissions show --accountId <id>
 email-connector permissions show --global
 email-connector permissions evaluate --accountId <id> [--action message.send]
 email-connector permissions evaluate --all
-email-connector permissions set --accountId <id> --allow ... --confirm ...
+email-connector permissions set --accountId <id> --allow ... --confirm ... --deny ...    ← 加入列表
+email-connector permissions unset --accountId <id> --allow ... --confirm ... --deny ...  ← 从列表移除
 email-connector permissions reset --accountId <id>
 email-connector permissions repair --accountId <id>
 email-connector permissions promote-to-secure-store [--all]
@@ -276,7 +363,15 @@ email-connector emergency-stop disable
 ```
 
 **Admin CLI 用 `--accountId` 或 `--address` 直接定位账号，** 绕过 runtime disabled 状态。
-坏账号不能执行邮箱命令，但必须还能被 admin CLI 找到并修复。
+
+**Admin CLI 写命令**（set / reset / repair / promote-to-secure-store / emergency-stop disable）
+**依赖平台 secure store 的 user-presence / access-control 机制。**
+具体触发行为（是否弹密码/Touch ID）需在实现阶段按平台验证。
+show / evaluate / status 只读，不一定需要确认。
+
+`set` 把 action 加到对应列表，`unset` 移除，都不动未传的列表。
+同一个 action 可以同时在三组里，最终由 `deny > confirm > allow > unset` 决定。
+没有 `replace` 命令——整体替换用 `unset` + `set` 组合即可。
 
 ### `permissions show` vs `permissions evaluate`
 
@@ -297,17 +392,13 @@ evaluate  = global + account + inheritGlobal 合并后的 effective permissions
 Manager，生成唯一 service 名（如 `email-connector.permissions.account.<accountId>`），
 并在配置里写入 `permissionsRef` 替换 inline `permissions`。
 
-### 权限来源优先级
+迁移顺序：先写 secure store → 读回校验 → 最后替换 config 里的 inline permissions。
+任一步失败不删除 inline 原配置，返回 MIGRATION_FAILED。
+防止半迁移状态（config 有 permissionsRef 但 secure store 无记录 → 全挂）。
 
-```
-permissionsRef 存在 → 只读 secure store，忽略 inline permissions
-permissionsRef 缺失 → 读 local file → 每次 command 输出 INSECURE_LOCAL_PERMISSION_STORE warning
-```
+### 本地文件权限警告
 
-即使账号权限在 Keychain，如果 `inheritGlobal=true` 而 global 仍在 local file，
-effective security 标记为 `mixed`，仍然输出 warning。
-
-本地文件权限允许 vibe coding 使用，不强制特殊启动参数，但每次调用必须警告不安全：
+允许 vibe coding 使用本地文件权限，不强制特殊启动参数。但每次调用输出：
 
 ```json
 {
@@ -327,6 +418,8 @@ effective security 标记为 `mixed`，仍然输出 warning。
 - 不做隐式继承；只有显式写入 `inheritGlobal: true` 才继承 global
 - MCP 不可关闭 Emergency Stop（只有开启是单向安全降级）
 - 不暴露 `raw.request` 命令
+- permissionsRef 失败不 fallback 到 inline
+- Emergency Stop 损坏不自动修复
 
 ### `delete` 拆分
 
