@@ -110,6 +110,21 @@ export function createConnector(options = {}) {
         ? config.accounts.filter((account) => account.enabled)
         : [getAccount(config, input.account)];
 
+      // Provider scope check for search
+      for (const acct of accounts) {
+        const scopes = acct.oauth?.scope ? acct.oauth.scope.split(/\s+/) : undefined;
+        if (scopes && acct.provider) {
+          const { checkProviderScope } = await import("./scope-check.mjs");
+          const scopeCheck = checkProviderScope("message.search", acct.provider, scopes);
+          if (!scopeCheck.ok) {
+            throw new ConnectorError(scopeCheck.error.message, {
+              code: "PROVIDER_SCOPE_MISSING",
+              safeDetails: { action: "message.search", requiredScope: scopeCheck.requiredScope },
+            });
+          }
+        }
+      }
+
       // Permission gate + warnings for read actions
       const searchWarnings = [];
       for (const acct of accounts) {
@@ -175,6 +190,19 @@ export function createConnector(options = {}) {
       }
 
       const { account, provider } = providerFor(input.account);
+
+      // Provider scope check for getMessage
+      const gScopes = account.oauth?.scope ? account.oauth.scope.split(/\s+/) : undefined;
+      if (gScopes && account.provider) {
+        const { checkProviderScope } = await import("./scope-check.mjs");
+        const scopeCheck = checkProviderScope("message.get", account.provider, gScopes);
+        if (!scopeCheck.ok) {
+          throw new ConnectorError(scopeCheck.error.message, {
+            code: "PROVIDER_SCOPE_MISSING",
+            safeDetails: { action: "message.get", requiredScope: scopeCheck.requiredScope },
+          });
+        }
+      }
 
       // permissionsRef broken → CONFIG_ERROR
       if (account.permissionsSource === "secureStore-broken") {
