@@ -34,6 +34,7 @@ export function createConnector(options = {}) {
       accountAddress: account.address,
       purpose,
       policy: config.policy,
+      accountPermissions: account.permissions || null,
     });
   }
 

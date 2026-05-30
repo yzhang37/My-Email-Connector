@@ -9,7 +9,7 @@ import {
 
 // Wrap every connector write action with policy gate + audit + dry-run.
 // Read actions also pass through for audit but skip allowlist/confirmation.
-export function actionWrapper({ action, accountAddress, purpose, policy }) {
+export function actionWrapper({ action, accountAddress, purpose, policy, accountPermissions }) {
   const auditor = sharedAuditor();
 
   return {
@@ -17,7 +17,7 @@ export function actionWrapper({ action, accountAddress, purpose, policy }) {
       const targetIds = normalizeIds(idsOrNull);
 
       // Policy gate
-      assertWriteAllowed(action, policy);
+      assertWriteAllowed(action, policy, accountPermissions);
 
       // Confirmation gate (only for writes)
       if (requiresConfirmation(action, policy) && !policy._skipConfirmation) {

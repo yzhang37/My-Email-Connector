@@ -795,6 +795,122 @@ test("draft create requires writeAllowlist", async () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Permissions: normalize, resolve, check
+// ═══════════════════════════════════════════════════════════════════════════
+
+import { normalizePermissions, normalizeGlobalPermissions, resolveEffectivePermissions, checkActionPermission } from "../src/permissions.mjs";
+
+test("normalizePermissions defaults empty object", () => {
+  const p = normalizePermissions({});
+  assert.equal(p.inheritGlobal, false);
+  assert.deepEqual(p.allowedActions, []);
+  assert.deepEqual(p.confirmationRequired, []);
+  assert.deepEqual(p.deniedActions, []);
+});
+
+test("normalizePermissions reads inheritGlobal", () => {
+  const p = normalizePermissions({ inheritGlobal: true });
+  assert.equal(p.inheritGlobal, true);
+});
+
+test("normalizePermissions normalizes action lists", () => {
+  const p = normalizePermissions({
+    inheritGlobal: true,
+    allowedActions: ["a", "", "b"],
+    deniedActions: ["c"],
+  });
+  assert.deepEqual(p.allowedActions, ["a", "b"]);
+  assert.deepEqual(p.deniedActions, ["c"]);
+  assert.deepEqual(p.confirmationRequired, []);
+});
+
+test("normalizeGlobalPermissions defaults empty", () => {
+  const p = normalizeGlobalPermissions({});
+  assert.deepEqual(p.allowedActions, []);
+  assert.deepEqual(p.confirmationRequired, []);
+  assert.deepEqual(p.deniedActions, []);
+});
+
+test("resolveEffectivePermissions fails on missing permissions", () => {
+  const global = normalizeGlobalPermissions({});
+  const r = resolveEffectivePermissions(global, null);
+  assert.equal(r.error, "MISSING_PERMISSIONS");
+  assert.equal(r.effective, null);
+});
+
+test("resolveEffectivePermissions inherits from global", () => {
+  const global = normalizeGlobalPermissions({
+    allowedActions: ["a"],
+    deniedActions: ["d"],
+  });
+  const account = normalizePermissions({
+    inheritGlobal: true,
+    allowedActions: ["b"],
+  });
+  const r = resolveEffectivePermissions(global, account);
+  assert.equal(r.inheritedGlobal, true);
+  assert.deepEqual([...r.effective.allowedActions].sort(), ["a", "b"]);
+  assert.deepEqual(r.effective.deniedActions, ["d"]);
+});
+
+test("resolveEffectivePermissions does not inherit when false", () => {
+  const global = normalizeGlobalPermissions({ allowedActions: ["a"] });
+  const account = normalizePermissions({
+    inheritGlobal: false,
+    allowedActions: ["b"],
+  });
+  const r = resolveEffectivePermissions(global, account);
+  assert.equal(r.inheritedGlobal, false);
+  assert.deepEqual(r.effective.allowedActions, ["b"]);
+});
+
+test("checkActionPermission: deny beats allow", () => {
+  const global = normalizeGlobalPermissions({
+    allowedActions: ["x"],
+    deniedActions: ["x"],
+  });
+  const account = normalizePermissions({ inheritGlobal: true });
+  const r = checkActionPermission("x", global, account);
+  assert.equal(r.decision, "DENY");
+});
+
+test("checkActionPermission: confirm beats allow", () => {
+  const global = normalizeGlobalPermissions({
+    allowedActions: ["x"],
+    confirmationRequired: ["x"],
+  });
+  const account = normalizePermissions({ inheritGlobal: true });
+  const r = checkActionPermission("x", global, account);
+  assert.equal(r.decision, "CONFIRM");
+});
+
+test("checkActionPermission: allow works", () => {
+  const global = normalizeGlobalPermissions({ allowedActions: ["x"] });
+  const account = normalizePermissions({ inheritGlobal: true });
+  const r = checkActionPermission("x", global, account);
+  assert.equal(r.decision, "ALLOW");
+});
+
+test("checkActionPermission: unset defaults to deny", () => {
+  const global = normalizeGlobalPermissions({});
+  const account = normalizePermissions({ inheritGlobal: true });
+  const r = checkActionPermission("x", global, account);
+  assert.equal(r.decision, "DENY");
+  assert.deepEqual(r.decisionSources, ["defaultUnset"]);
+});
+
+test("checkActionPermission: account deny beats global allow with no inherit", () => {
+  const global = normalizeGlobalPermissions({ deniedActions: ["x"] });
+  const account = normalizePermissions({
+    inheritGlobal: false,
+    allowedActions: ["x"],
+  });
+  const r = checkActionPermission("x", global, account);
+  // Account doesn't inherit global deny, and account allows x
+  assert.equal(r.decision, "ALLOW");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Policy: forbidden actions
 // ═══════════════════════════════════════════════════════════════════════════
 

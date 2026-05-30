@@ -1,4 +1,11 @@
 import { ConnectorError } from "./errors.mjs";
+import {
+  normalizeGlobalPermissions,
+  normalizePermissions,
+  checkActionPermission,
+  explainPermissionDenial,
+  explainConfirmationRequired,
+} from "./permissions.mjs";
 
 // ── Action registry ────────────────────────────────────────────────────────
 
@@ -47,10 +54,17 @@ export const DEFAULT_POLICY = Object.freeze({
   allowAllAccountsSearch: false,
   requirePurpose: true,
 
-  // Write safety
+  // Write safety (legacy — being replaced by per-account permissions)
   writeAllowlist: [],
   requiresConfirmation: false,
   dryRun: false,
+
+  // Global permissions template
+  permissions: Object.freeze({
+    allowedActions: [],
+    confirmationRequired: [],
+    deniedActions: [],
+  }),
 
   // Organization config
   reviewLabel: "Review",
@@ -58,10 +72,17 @@ export const DEFAULT_POLICY = Object.freeze({
 });
 
 export function mergePolicy(policy = {}) {
-  return {
+  const merged = {
     ...DEFAULT_POLICY,
     ...policy,
   };
+
+  // Normalize permissions sub-object
+  merged.permissions = normalizeGlobalPermissions(
+    policy.permissions || DEFAULT_POLICY.permissions,
+  );
+
+  return merged;
 }
 
 // ── Read guards ────────────────────────────────────────────────────────────
@@ -112,8 +133,8 @@ export function assertExplicitAccount({ account, all }, config) {
 
 // ── Write guards ───────────────────────────────────────────────────────────
 
-export function assertWriteAllowed(action, policy) {
-  // Forbidden actions are never allowed.
+export function assertWriteAllowed(action, policy, accountPermissions) {
+  // Always block actions that don't exist as commands (send, delete, raw, etc.).
   if (FORBIDDEN_ACTIONS.includes(action)) {
     throw new ConnectorError(
       `Action "${action}" is permanently forbidden by connector safety policy.`,
@@ -121,7 +142,7 @@ export function assertWriteAllowed(action, policy) {
     );
   }
 
-  // Read-oriented actions are always allowed (they go through existing guards).
+  // Read-oriented actions are always allowed.
   const readActions = new Set([
     ACTIONS.LABELS_LIST,
     ACTIONS.DRAFT_LIST,
@@ -131,11 +152,54 @@ export function assertWriteAllowed(action, policy) {
     return;
   }
 
-  // Write actions must be in the allowlist.
+  // If account has explicit permissions, use the new model.
+  if (accountPermissions) {
+    const result = checkActionPermission(
+      action,
+      policy.permissions,
+      accountPermissions,
+    );
+
+    if (result.decision === "ERROR") {
+      throw new ConnectorError(result.errorMessage, {
+        code: "CONFIG_ERROR",
+        safeDetails: { action },
+      });
+    }
+
+    if (result.decision === "DENY") {
+      throw new ConnectorError(
+        explainPermissionDenial(action, "", result).message,
+        {
+          code: "PERMISSION_DENIED",
+          safeDetails: {
+            action,
+            decisionSources: result.decisionSources,
+            matchedPermissionRules: result.matchedRules,
+          },
+        },
+      );
+    }
+
+    if (result.decision === "CONFIRM") {
+      throw new ConnectorError(
+        `Action "${action}" requires confirmation.`,
+        {
+          code: "CONFIRMATION_REQUIRED",
+          safeDetails: { action },
+        },
+      );
+    }
+
+    // ALLOW — proceed.
+    return;
+  }
+
+  // Legacy fallback: no account permissions → use old writeAllowlist behavior.
   const allowlist = policy.writeAllowlist || [];
   if (!allowlist.includes(action)) {
     throw new ConnectorError(
-      `Action "${action}" is not allowed by current policy. Add it to writeAllowlist to enable.`,
+      `Action "${action}" is not allowed by current policy. Add it to writeAllowlist to enable, or configure per-account permissions.`,
       { code: "ACTION_NOT_ALLOWED", safeDetails: { action } },
     );
   }

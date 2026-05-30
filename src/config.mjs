@@ -10,6 +10,7 @@ import {
   assertSequenceMatcher,
   sequenceKey,
 } from "./sequence-matcher.mjs";
+import { normalizePermissions } from "./permissions.mjs";
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const WORD_CHAR_RE = /[\p{Letter}\p{Number}]/u;
@@ -126,6 +127,24 @@ function normalizeAccount(account, accountIds, baseDir) {
   const displayName = configuredDisplayName || address || accountId;
   const accountSelectorRules = normalizeAccountSelectorRules(account.accountSelectorRules);
 
+  // Normalize account permissions
+  let permissions = null;
+  let permissionsSource = null;
+  if (account.permissionsRef) {
+    // permissionsRef takes precedence — permissions come from secure store.
+    // Fallback: if no permissions provided via permissionsRef resolution yet,
+    // treat as having a ref (permissions won't be read from inline).
+    permissionsSource = account.permissionsRef;
+  } else if (account.permissions) {
+    // Inline permissions from local config.
+    permissions = normalizePermissions(account.permissions);
+    if (permissions) {
+      permissionsSource = "localFile";
+    }
+  }
+  // If neither permissionsRef nor inline permissions exist,
+  // permissions stays null → CONFIG_ERROR when used.
+
   return Object.freeze({
     ...account,
     accountId,
@@ -138,6 +157,8 @@ function normalizeAccount(account, accountIds, baseDir) {
     selectorRules: compileAccountSelectorRules({
       accountSelectorRules
     }),
+    permissions,
+    permissionsSource,
     baseDir
   });
 }
