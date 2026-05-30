@@ -6,7 +6,6 @@ import {
   explainPermissionDenial,
   explainConfirmationRequired,
 } from "./permissions.mjs";
-import { createPendingAction } from "./pending-actions.mjs";
 
 // ── Action registry ────────────────────────────────────────────────────────
 
@@ -183,24 +182,13 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
     }
 
     if (result.decision === "CONFIRM") {
-      // Create a pending action for two-phase confirmation.
-      // We need accountId and targetIds from the calling context.
-      // For now, create a minimal pending action.
-      const pending = createPendingAction({
-        accountId: "",
-        action,
-        purpose: "",
-      });
       throw new ConnectorError(
-        `Action "${action}" requires confirmation. Use email_pending_action_confirm.`,
+        `Action "${action}" requires confirmation.`,
         {
           code: "CONFIRMATION_REQUIRED",
           safeDetails: {
             action,
             decisionSources: result.decisionSources,
-            pendingActionId: pending.pendingActionId,
-            expiresAt: pending.expiresAt,
-            plan: pending.plan,
           },
         },
       );
@@ -209,6 +197,10 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
     // ALLOW — proceed.
     return;
   }
+
+  // permissionsRef was set but secure store read failed → CONFIG_ERROR
+  // (This shouldn't happen because normalizeAccount would have set permissions=null,
+  //  but we still have the old writeAllowlist fallback for accounts without permissionsRef.)
 
   // Legacy fallback: no account permissions → use old writeAllowlist behavior.
   const allowlist = policy.writeAllowlist || [];

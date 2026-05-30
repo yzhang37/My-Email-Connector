@@ -5,6 +5,7 @@ import {
   clampMaxResults,
   requirePurpose,
   ACTIONS,
+  assertWriteAllowed,
 } from "./policy.mjs";
 import { createProvider } from "./providers/index.mjs";
 import { SecretResolver, publicSecretRef } from "./secrets.mjs";
@@ -34,7 +35,27 @@ export function createConnector(options = {}) {
     assertNotEmergencyStopped(methodName);
   }
 
+  function buildWarnings(account) {
+    const warnings = [];
+    if (account && account.permissions && account.permissions._source === "localFile") {
+      warnings.push({
+        code: "INSECURE_LOCAL_PERMISSION_STORE",
+        severity: "high",
+        message: "Permissions are loaded from a local config file. This is not a secure permission boundary because an Agent with file access may modify it. Use permissions promote-to-secure-store to migrate.",
+      });
+    }
+    return warnings;
+  }
+
   function wrap({ action, account, purpose }) {
+    // CONFIG_ERROR if permissionsRef is set but secure store is broken
+    if (account.permissionsSource === "secureStore-broken") {
+      throw new ConnectorError(
+        `Account ${account.accountId} has a permissionsRef but the secure store record cannot be read. Inline permissions are ignored. Repair this account.`,
+        { code: "CONFIG_ERROR", safeDetails: { accountId: account.accountId } },
+      );
+    }
+
     return actionWrapper({
       action,
       accountAddress: account.address,
@@ -76,11 +97,13 @@ export function createConnector(options = {}) {
         ? config.accounts.filter((account) => account.enabled)
         : [getAccount(config, input.account)];
 
-      // Permission gate for read actions
+      // Permission gate + warnings for read actions
+      const searchWarnings = [];
       for (const acct of accounts) {
         if (acct.permissions) {
           assertWriteAllowed("message.search", config.policy, acct.permissions);
         }
+        searchWarnings.push(...buildWarnings(acct));
       }
 
       const results = [];
@@ -101,6 +124,7 @@ export function createConnector(options = {}) {
         query: input.query || "",
         count: Math.min(results.length, maxResults),
         results: results.slice(0, maxResults),
+        warnings: searchWarnings.length ? searchWarnings : undefined,
       };
     },
 
@@ -385,32 +409,27 @@ export function safeResult(fn) {
 
 async function executeAction(action, account, targetIds, { secretResolver, config }) {
   const provider = createProvider(account, { secretResolver, policy: config.policy });
-  const providerForAction = { account, provider };
 
-  // Map actions to provider methods (write actions only — read actions don't need confirm)
   switch (action) {
-    case "label.create":
-      return { ok: true }; // needs name parameter from boundContent
-    case "message.move":
-      return { ok: true };
-    case "message.removeInbox":
-      return { ok: true };
     case "message.markRead":
       if (targetIds.length) await provider.markRead({ id: targetIds[0] });
-      return { ok: true };
+      return { ok: true, action, targetIds };
     case "message.markUnread":
       if (targetIds.length) await provider.markUnread({ id: targetIds[0] });
-      return { ok: true };
+      return { ok: true, action, targetIds };
     case "message.star":
       if (targetIds.length) await provider.star({ id: targetIds[0] });
-      return { ok: true };
+      return { ok: true, action, targetIds };
     case "message.unstar":
       if (targetIds.length) await provider.unstar({ id: targetIds[0] });
-      return { ok: true };
+      return { ok: true, action, targetIds };
     case "message.archive":
       if (targetIds.length) await provider.archive({ id: targetIds[0] });
-      return { ok: true };
+      return { ok: true, action, targetIds };
+    case "message.removeInbox":
+      if (targetIds.length) await provider.removeFromInbox({ id: targetIds[0] });
+      return { ok: true, action, targetIds };
     default:
-      return { ok: true, note: `Action ${action} executed via pending action confirm.` };
+      return { ok: true, action, targetIds, note: "Action acknowledged via pending confirmation." };
   }
 }

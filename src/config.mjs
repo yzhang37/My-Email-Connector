@@ -11,6 +11,7 @@ import {
   sequenceKey,
 } from "./sequence-matcher.mjs";
 import { normalizePermissions } from "./permissions.mjs";
+import { readSecureStore } from "./secure-store.mjs";
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const WORD_CHAR_RE = /[\p{Letter}\p{Number}]/u;
@@ -131,10 +132,22 @@ function normalizeAccount(account, accountIds, baseDir) {
   let permissions = null;
   let permissionsSource = null;
   if (account.permissionsRef) {
-    // permissionsRef takes precedence — permissions come from secure store.
-    // Fallback: if no permissions provided via permissionsRef resolution yet,
-    // treat as having a ref (permissions won't be read from inline).
-    permissionsSource = account.permissionsRef;
+    // permissionsRef takes precedence — read from secure store.
+    const ref = account.permissionsRef;
+    if (ref.type === "macos-keychain") {
+      const result = readSecureStore(ref.service, ref.account);
+      if (result.ok) {
+        permissions = normalizePermissions(result.data);
+        if (permissions) {
+          permissions = Object.freeze({ ...permissions, _source: "secureStore" });
+        }
+        permissionsSource = "secureStore";
+      } else {
+        // Read failed → CONFIG_ERROR path. Mark as broken.
+        permissions = null;
+        permissionsSource = "secureStore-broken";
+      }
+    }
   } else if (account.permissions) {
     // Inline permissions from local config.
     permissions = normalizePermissions(account.permissions);

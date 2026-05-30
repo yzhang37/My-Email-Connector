@@ -1,6 +1,7 @@
 import { ConnectorError, toSafeError } from "./errors.mjs";
 import { assertNotEmergencyStopped } from "./emergency-stop.mjs";
 import { sharedAuditor } from "./audit.mjs";
+import { createPendingAction } from "./pending-actions.mjs";
 import {
   assertWriteAllowed,
   requiresConfirmation,
@@ -31,7 +32,33 @@ export function actionWrapper({ action, accountAddress, purpose, policy, account
       assertNotEmergencyStopped(action);
 
       // Policy gate
-      assertWriteAllowed(action, policy, accountPermissions);
+      try {
+        assertWriteAllowed(action, policy, accountPermissions);
+      } catch (e) {
+        if (e.code === "CONFIRMATION_REQUIRED") {
+          const pending = createPendingAction({
+            accountId: accountAddress,
+            action,
+            targetIds,
+            purpose,
+            boundContent: { targetIds },
+          });
+          throw new ConnectorError(
+            `Action "${action}" requires confirmation. Use email_pending_action_confirm.`,
+            {
+              code: "CONFIRMATION_REQUIRED",
+              safeDetails: {
+                action,
+                decisionSources: e.safeDetails?.decisionSources || [],
+                pendingActionId: pending.pendingActionId,
+                expiresAt: pending.expiresAt,
+                plan: pending.plan,
+              },
+            },
+          );
+        }
+        throw e;
+      }
 
       // Confirmation gate (only for writes)
       if (requiresConfirmation(action, policy) && !policy._skipConfirmation) {

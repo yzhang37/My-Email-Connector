@@ -164,7 +164,7 @@ function writeDevFile(data) {
 // ── Public API ─────────────────────────────────────────────────────────────
 
 export function assertNotEmergencyStopped(callingTool) {
-  const bypassTools = ["email_connector_status", "email_emergency_stop_enable", "email_pending_action_confirm"];
+  const bypassTools = ["email_connector_status", "email_emergency_stop_enable"];
   if (bypassTools.includes(callingTool)) {
     return;
   }
