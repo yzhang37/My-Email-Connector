@@ -161,6 +161,12 @@ export function createConnector(options = {}) {
             auditGateFailure("message.search", acct.address, input.purpose, [], e);
             throw e;
           }
+        } else if (acct.permissionsSource !== "secureStore-broken") {
+          // No permissions configured at all → CONFIG_ERROR
+          throw new ConnectorError(
+            `Account ${acct.accountId} has no permissions configured.`,
+            { code: "CONFIG_ERROR", safeDetails: { accountId: acct.accountId } },
+          );
         }
         searchWarnings.push(...buildWarnings(acct));
       }
@@ -259,6 +265,11 @@ export function createConnector(options = {}) {
           auditGateFailure("message.get", account.address, input.purpose, [input.id], e);
           throw e;
         }
+      } else if (account.permissionsSource !== "secureStore-broken") {
+        throw new ConnectorError(
+          `Account ${account.accountId} has no permissions configured.`,
+          { code: "CONFIG_ERROR", safeDetails: { accountId: account.accountId } },
+        );
       }
 
       const getWarnings = buildWarnings(account);
@@ -523,6 +534,12 @@ export function createConnector(options = {}) {
             };
           }
         }
+      } else if (account.permissionsSource !== "secureStore-broken") {
+        return {
+          ok: false,
+          errorCode: "CONFIG_ERROR",
+          message: `Account ${account.accountId} has no permissions configured.`,
+        };
       }
 
       // Provider scope check

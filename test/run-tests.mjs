@@ -46,29 +46,17 @@ function mockConnector(policy = {}) {
 }
 
 function connectorWithAccounts(accounts, policy = {}) {
+  // Ensure every account has permissions (mandatory model)
+  accounts = accounts.map((a) => a.permissions || a.permissionsRef ? a : {
+    ...a,
+    permissions: { inheritGlobal: true, allowedActions: ["message.search", "message.get", "labels.list", "draft.list", "draft.get"], confirmationRequired: [], deniedActions: [] },
+  });
   const config = normalizeConfig({ version: 1, policy, accounts }, root);
   return createConnector({ config });
 }
 
 function writeAllowedConnector(policyOverrides = {}) {
-  return mockConnector({
-    writeAllowlist: [
-      ACTIONS.LABEL_CREATE,
-      ACTIONS.MESSAGE_MOVE,
-      ACTIONS.MESSAGE_REMOVE_INBOX,
-      ACTIONS.MESSAGE_MARK_READ,
-      ACTIONS.MESSAGE_MARK_UNREAD,
-      ACTIONS.MESSAGE_STAR,
-      ACTIONS.MESSAGE_UNSTAR,
-      ACTIONS.MESSAGE_ARCHIVE,
-      ACTIONS.MESSAGE_MOVE_TO_REVIEW,
-      ACTIONS.MESSAGE_MOVE_TO_DELETION,
-      ACTIONS.DRAFT_CREATE,
-      ACTIONS.DRAFT_REPLACE,
-      ACTIONS.DRAFT_DELETE,
-    ],
-    ...policyOverrides,
-  });
+  return mockConnector(policyOverrides);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -484,6 +472,7 @@ test("account selector matching supports swappable sequence matcher strategies",
         displayName: "BU Gmail",
         accountSelectorRules: ["BU"],
         mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true, allowedActions: ["message.search"], confirmationRequired: [], deniedActions: [] },
       },
     ],
   }, root, { sequenceMatcher: createNaiveSequenceMatcher() });
