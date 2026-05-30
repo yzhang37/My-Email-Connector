@@ -14,7 +14,7 @@ export function createGmailProvider(account, options = {}) {
     if (!account.oauth || !account.oauth.clientId || !account.oauth.refreshTokenRef) {
       throw new ConnectorError("Gmail account is missing oauth.clientId or oauth.refreshTokenRef.", {
         code: "ACCOUNT_NOT_CONFIGURED",
-        safeDetails: { account: account.alias },
+        safeDetails: { account: account.accountId },
       });
     }
 
@@ -300,7 +300,8 @@ function buildDraftMessage({ to, subject, body }) {
 function normalizeGmailSummary(account, message, policy) {
   const labels = message.labelIds || [];
   return {
-    account: account.alias,
+    account: account.accountId,
+    accountId: account.accountId,
     accountAddress: account.address,
     accountDisplayName: account.displayName,
     provider: account.provider,

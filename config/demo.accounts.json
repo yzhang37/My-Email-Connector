@@ -10,11 +10,11 @@
   },
   "accounts": [
     {
-      "alias": "demo",
+      "accountId": "demo",
       "provider": "mock",
       "address": "demo@example.com",
       "displayName": "Demo mailbox",
-      "accountNames": ["demo mail"],
+      "accountSelectorRules": ["demo", "demo mail"],
       "enabled": true,
       "mockFile": "../fixtures/mock-mailbox.json"
     }

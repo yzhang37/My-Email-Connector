@@ -22,11 +22,11 @@
   },
   "accounts": [
     {
-      "alias": "gmail_work",
+      "accountId": "gmail_work",
       "provider": "gmail",
       "address": "you@example.com",
       "displayName": "Work Gmail",
-      "accountNames": ["work email", "company gmail"],
+      "accountSelectorRules": ["work email", "company gmail"],
       "enabled": false,
       "oauth": {
         "clientId": "google-oauth-client-id.apps.googleusercontent.com",
@@ -44,11 +44,11 @@
       }
     },
     {
-      "alias": "outlook_work",
+      "accountId": "outlook_work",
       "provider": "microsoft-graph",
       "address": "you@example.com",
       "displayName": "Work Outlook",
-      "accountNames": ["work outlook", "company microsoft mail"],
+      "accountSelectorRules": ["work outlook", "company microsoft mail"],
       "enabled": false,
       "oauth": {
         "clientId": "microsoft-entra-application-client-id",

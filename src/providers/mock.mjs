@@ -50,7 +50,7 @@ export function createMockProvider(account, options = {}) {
       if (!message) {
         throw new ConnectorError("Message was not found in mock mailbox.", {
           code: "MESSAGE_NOT_FOUND",
-          safeDetails: { account: account.alias, id },
+          safeDetails: { account: account.accountId, id },
         });
       }
 
@@ -130,7 +130,7 @@ export function createMockProvider(account, options = {}) {
       if (!draft) {
         throw new ConnectorError("Draft not found.", {
           code: "DRAFT_NOT_FOUND",
-          safeDetails: { account: account.alias, id },
+          safeDetails: { account: account.accountId, id },
         });
       }
       return { draft };
@@ -300,7 +300,8 @@ function createMockState() {
 function normalizeMockSummary(account, message, policy, state) {
   const meta = state ? state.getMessageMeta(message.id) : {};
   return {
-    account: account.alias,
+    account: account.accountId,
+    accountId: account.accountId,
     accountAddress: account.address,
     accountDisplayName: account.displayName,
     provider: account.provider,

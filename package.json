@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.",
+  "description": "Local policy-gated multi-mailbox bridge for Codex, PI, and MCP clients.",
   "license": "UNLICENSED",
   "bin": {
     "email-connector": "./bin/email-connector.mjs"

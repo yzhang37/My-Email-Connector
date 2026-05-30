@@ -856,3 +856,97 @@ Conclusion:
 - KMP is now the default sequence matcher strategy, not a fixed part of account
   resolution. The matcher can be swapped while preserving tokenizer and
   account-level fail-closed behavior.
+
+## 2026-05-29 - Rename Alias Concept To Account ID
+
+Context:
+
+- The user decided the stable machine identifier should remain, but the field
+  name `alias` was too ambiguous.
+- The accepted safety requirement was that legacy `alias` must strictly not
+  participate in KMP/selector matching.
+
+Target:
+
+- Use `accountId` as the stable config/output/audit/provider-routing
+  identifier.
+- Keep legacy `alias` loading so existing configs do not immediately break.
+- Compile account selector rules only from explicit selector material:
+  `address`, configured `displayName`, and `accountSelectorRules`.
+- Fail closed if a config supplies both `accountId` and legacy `alias` with
+  different values.
+
+Actions:
+
+- Updated config normalization to derive `accountId` from `accountId` or
+  legacy `alias`, reject mismatches, and exclude both fields from selector rule
+  compilation.
+- Updated public account, health, provider summary, MCP schema, CLI help,
+  Gmail setup, plugin metadata, package metadata, config examples, and docs to
+  use `accountId`.
+- Added regression tests proving:
+  - legacy `alias` / `accountId` alone does not resolve an account selector;
+  - address matching still works for the same account;
+  - conflicting `accountId` and `alias` fail closed in config normalization
+    and Gmail setup upsert.
+
+Validation:
+
+- Ran `npm run test:samples`.
+  - Observation path: custom test runner with `--samples` filter.
+  - Result: 3 sample tests passed.
+- Ran `npm run validate`.
+  - Harness behavior: npm invoked `npm run check`, which ran
+    `node ./bin/email-connector.mjs --help >/dev/null` and
+    `node test/run-tests.mjs`.
+  - Validation was offline/mock-based only. It did not access Gmail,
+    Microsoft Graph, Keychain secret values, live OAuth, or live mailbox state.
+  - Result: 63 tests passed.
+
+Conclusion:
+
+- `accountId` is now the canonical stable identifier. Legacy `alias` remains a
+  config compatibility path only and is not a selector/KMP rule.
+
+## 2026-05-29 - Rename Selector Rules Field
+
+Context:
+
+- The user decided `accountNames` was misleading because the field is not a
+  list of human account names; it is rule text for selector matching.
+- The user also decided `accountNames` should not be rejected, because it may
+  be reused later for different semantics.
+
+Target:
+
+- Use `accountSelectorRules` as the only config/output field for explicit
+  account selector rule text.
+- Do not treat `accountNames` as a selector rule and do not fail merely because
+  it appears in config.
+
+Actions:
+
+- Updated config normalization and public account output to use
+  `accountSelectorRules`.
+- Updated MCP schema/instructions, CLI help, examples, docs, and tests from
+  `accountNames` to `accountSelectorRules`.
+- Added a regression test proving `accountNames` is ignored by selector
+  matching while address matching for the same account still works.
+
+Validation:
+
+- Ran `npm run test:samples`.
+  - Observation path: custom test runner with `--samples` filter.
+  - Result: 3 sample tests passed.
+- Ran `npm run validate`.
+  - Harness behavior: npm invoked `npm run check`, which ran
+    `node ./bin/email-connector.mjs --help >/dev/null` and
+    `node test/run-tests.mjs`.
+  - Validation was offline/mock-based only. It did not access Gmail,
+    Microsoft Graph, Keychain secret values, live OAuth, or live mailbox state.
+  - Result: 64 tests passed.
+
+Conclusion:
+
+- `accountSelectorRules` is now the only selector-rule config/output field.
+  `accountNames` remains inert for selector matching and can be reused later.

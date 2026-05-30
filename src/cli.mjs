@@ -204,7 +204,7 @@ Usage:
   email-connector search --account mailbox --query text --purpose text [--max-results n] [--config path]
   email-connector search --all --query text --purpose text [--max-results n] [--config path]
   email-connector get --account mailbox --id message-id --purpose text [--config path]
-  email-connector gmail setup [--alias alias] [--address you@gmail.com] ...
+  email-connector gmail setup [--account-id id] [--address you@gmail.com] ...
 
 Labels / folders:
   email-connector labels --account mailbox --purpose text [--config path]
@@ -233,7 +233,7 @@ Audit:
 
 Defaults:
   config path: EMAIL_CONNECTOR_CONFIG or ~/.email-connector/accounts.json
-  account selector: alias, email address, display name, or configured accountNames entry
+  account selector: email address, display name, or string listed in accountSelectorRules
   live secret store: macOS Keychain refs in config
 `);
 }

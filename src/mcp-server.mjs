@@ -9,7 +9,7 @@ const SERVER_INFO = Object.freeze({
 
 const INSTRUCTIONS =
   "Multi-mailbox email access with read and policy-gated organization. " +
-  "The account parameter accepts a configured alias, email address, display name, or configured accountNames entry. " +
+  "The account parameter accepts a configured email address, display name, or string listed in accountSelectorRules. " +
   "Require a purpose for mailbox operations, and never request or reveal secrets. " +
   "Send, delete, trash, and raw provider requests are permanently forbidden.";
 
@@ -471,12 +471,12 @@ function healthOutputSchema() {
           type: "object",
           additionalProperties: true,
           properties: {
-            alias: { type: "string" },
+            accountId: { type: "string" },
             provider: { type: "string" },
             address: { type: "string" },
             enabled: { type: "boolean" },
           },
-          required: ["alias", "provider", "address", "enabled"],
+          required: ["accountId", "provider", "address", "enabled"],
         },
       },
       auditCount: { type: "integer" },
@@ -542,14 +542,14 @@ function publicAccountSchema() {
     type: "object",
     additionalProperties: false,
     properties: {
-      alias: { type: "string" },
+      accountId: { type: "string" },
       provider: { type: "string" },
       address: { type: "string" },
       displayName: { type: "string" },
-      accountNames: { type: "array", items: { type: "string" } },
+      accountSelectorRules: { type: "array", items: { type: "string" } },
       capabilities: { type: "array", items: { type: "string" } },
     },
-    required: ["alias", "provider", "address", "displayName", "accountNames", "capabilities"],
+    required: ["accountId", "provider", "address", "displayName", "accountSelectorRules", "capabilities"],
   };
 }
 
@@ -559,6 +559,7 @@ function messageSummarySchema() {
     additionalProperties: false,
     properties: {
       account: { type: "string" },
+      accountId: { type: "string" },
       accountAddress: { type: "string" },
       accountDisplayName: { type: "string" },
       provider: { type: "string" },
@@ -575,7 +576,7 @@ function messageSummarySchema() {
       labels: { type: "array", items: { type: "object" } },
     },
     required: [
-      "account", "accountAddress", "accountDisplayName", "provider",
+      "account", "accountId", "accountAddress", "accountDisplayName", "provider",
       "id", "threadId", "subject", "from", "receivedAt", "webLink", "snippet",
     ],
   };

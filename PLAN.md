@@ -72,8 +72,12 @@ Hard principles:
 ## Current Target Behavior
 
 - `email_search` and `email_get_message` accept a mailbox selector in
-  `account`: internal alias, configured email address, display name, or a
-  configured `accountNames` entry.
+  `account`: configured email address, display name, or a configured
+  `accountSelectorRules` entry. `accountId` is a stable machine identifier and
+  output field, not a selector rule. Legacy `alias` config is accepted only as a
+  compatibility source for `accountId`; it does not participate in selector
+  matching. `accountNames` is intentionally ignored by selector matching in
+  this version so it can be reused later.
 - Target account matching design is documented in `中文规则.md`: rules and
   search text are normalized and compiled into symbol sequences containing
   tokens plus explicit `space`, `punctuation_splitter`, and `script_boundary`
@@ -104,7 +108,7 @@ Hard principles:
 
 | Area | Capability | Status |
 | --- | --- | --- |
-| Account | list configured aliases, health check, hide secrets | Implemented |
+| Account | list configured account IDs, health check, hide secrets | Implemented |
 | Search | per-account search, purpose required, cross-account fail-closed | Implemented |
 | Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
 | High-risk protection | forbid send/delete/trash/raw, allowlist writes, audit log | Implemented |
@@ -115,11 +119,11 @@ Hard principles:
 
 ## Architecture / Design Notes
 
-- Internal account aliases remain safe config identifiers for secret reference
-  names and provider routing.
-- User-facing calls prefer email addresses, display names, or configured
-  complete account names instead of exposing internal aliases.
-- `accountNames` are explicit account rules supplied by the operator. Rule
+- `accountId` is the safe stable config identifier used for provider routing,
+  audit records, outputs, and recommended secret reference names.
+- User-facing calls use email addresses, display names, or configured selector
+  rules. Legacy `alias` values do not become implicit selector rules.
+- `accountSelectorRules` are explicit account rules supplied by the operator. Rule
   tokenization represents boundaries as explicit symbols: `MeeBoss Internal`
   becomes `meeboss + space + internal`, `bluorion.com` becomes
   `bluorion + punctuation_splitter + com`, `BU大学` becomes
@@ -160,6 +164,13 @@ Hard principles:
   logic in `src/config.mjs` and a swappable sequence-matcher strategy in
   `src/sequence-matcher.mjs`. Default matching uses KMP; tests also cover the
   injected naive matcher.
+- 2026-05-29: The stable machine identifier field is renamed to `accountId`.
+  Legacy `alias` config is accepted only for compatibility and does not
+  participate in account selector matching. Conflicting `accountId` and
+  `alias` values fail closed.
+- 2026-05-29: The explicit selector-rule field is renamed to
+  `accountSelectorRules`. `accountNames` no longer participates in selector
+  matching and is left unused for possible future semantics.
 
 ## Current Work
 
@@ -191,12 +202,14 @@ Minimum checks:
 
 - `npm run validate`
 
-Current tests (60):
+Current tests (64):
 
-- 27 account/read selector and tokenizer tests: config normalization, account
+- 31 account/read selector and tokenizer tests: config normalization, account
   selectors, sentence selectors, tokenizer samples, swappable matcher strategy,
-  account-level fail-closed, search/get message, MCP initialize/list/call,
-  sanitization, Gmail setup.
+  account-level fail-closed, legacy-alias non-matching, accountId/alias
+  conflict rejection in config and setup, accountNames ignored as a selector
+  field, search/get message, MCP initialize/list/call, sanitization, Gmail
+  setup.
 - 4 labels/folders: list, create, duplicate, move, remove inbox, allowlist
   enforcement.
 - 9 organization: mark read/unread, star/unstar, archive, move to review,

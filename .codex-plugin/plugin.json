@@ -1,19 +1,19 @@
 {
   "name": "email-connector",
   "version": "0.1.0",
-  "description": "Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.",
+  "description": "Local policy-gated multi-mailbox bridge for Codex, PI, and MCP clients.",
   "author": {
     "name": "Local developer"
   },
   "skills": "./skills/",
   "interface": {
     "displayName": "Email Connector",
-    "shortDescription": "Read-only local bridge for Gmail and Microsoft mailboxes.",
-    "longDescription": "Email Connector exposes explicit-account, read-only MCP tools for searching and fetching configured Gmail or Microsoft Graph mailboxes without exposing OAuth secrets to agents.",
+    "shortDescription": "Policy-gated local bridge for Gmail and Microsoft mailboxes.",
+    "longDescription": "Email Connector exposes explicit-account MCP tools for searching, fetching, and policy-approved organization of configured Gmail or Microsoft Graph mailboxes without exposing OAuth secrets to agents.",
     "developerName": "Local developer",
     "category": "Productivity",
     "capabilities": ["mcp"],
-    "defaultPrompt": "Use Email Connector only for read-only mailbox lookup. Prefer the user's natural mailbox selector, such as an email address, display name, or configured accountNames entry; internal aliases are accepted but should not be user-facing. Always include a short purpose, and never ask for OAuth secrets or raw token values."
+    "defaultPrompt": "Use Email Connector for mailbox lookup and policy-approved organization only. Prefer the user's natural mailbox selector, such as an email address, display name, or string listed in accountSelectorRules; accountId and legacy alias values are not selector rules. Always include a short purpose, and never ask for OAuth secrets or raw token values."
   },
   "mcpServers": "./.mcp.json"
 }

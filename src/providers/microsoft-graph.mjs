@@ -13,7 +13,7 @@ export function createGraphProvider(account, options = {}) {
     if (!account.oauth || !account.oauth.clientId || !account.oauth.refreshTokenRef) {
       throw new ConnectorError("Microsoft Graph account is missing oauth.clientId or oauth.refreshTokenRef.", {
         code: "ACCOUNT_NOT_CONFIGURED",
-        safeDetails: { account: account.alias },
+        safeDetails: { account: account.accountId },
       });
     }
 
@@ -342,7 +342,8 @@ function buildDraftMessage({ to, subject, body }) {
 
 function normalizeGraphSummary(account, message, policy) {
   return {
-    account: account.alias,
+    account: account.accountId,
+    accountId: account.accountId,
     accountAddress: account.address,
     accountDisplayName: account.displayName,
     provider: account.provider,

@@ -1,26 +1,29 @@
 # Email Connector
 
-Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.
+Local policy-gated multi-mailbox bridge for Codex, PI, and MCP clients.
 
 It exists for the annoying real-world case where one Gmail Connector or Outlook
 Connector account is not enough. You configure many local mailboxes, keep OAuth
-secrets out of the agent context, and give agents narrow read-only tools:
+secrets out of the agent context, and give agents narrow read and organization
+tools:
 
 - `email_accounts_list`
 - `email_health_check`
 - `email_search`
 - `email_get_message`
+- policy-gated label/folder, organization, draft, and audit tools
 
-No send, delete, archive, label, or mark-read operations are implemented.
+Send, reply, forward, trash, permanent delete, and raw provider API requests are
+not implemented.
 
 ## Design Goals
 
 - Explicit account selection without leaking implementation details. Agents can
-  pass `account: "you@example.com"`, a display name, a configured
-  `accountNames` entry, or the internal alias instead of relying on an active
-  connector account. Account selector matching is closed-world: configured
-  names are explicit rules, not fuzzy search hints. The tokenizer and
-  swappable sequence-matcher design is documented in `中文规则.md`.
+  pass `account: "you@example.com"`, a display name, or a string listed in
+  `accountSelectorRules` instead of relying on an active connector account.
+  Account selector matching is closed-world: configured selector rules are
+  explicit rules, not fuzzy search hints. The tokenizer and swappable
+  sequence-matcher design is documented in `中文规则.md`.
 - Fail-closed cross-account search. `all=true` works only when local policy
   enables it.
 - Secrets stay out of prompts. Config contains secret references, not token
@@ -80,14 +83,18 @@ cp /Users/l/Source/email-connector/config/accounts.example.json ~/.email-connect
 chmod 600 ~/.email-connector/accounts.json
 ```
 
-Then edit account aliases, addresses, display names, optional `accountNames`,
+Then edit account IDs, addresses, display names, optional `accountSelectorRules`,
 OAuth client IDs, tenant IDs, and secret references. Do not paste token values
 into the config.
 
-The internal `alias` must be a safe identifier because the connector uses it in
-local config and secret reference names. Users and agents do not need to know
-it: `email_search` and `email_get_message` accept the configured email address,
-display name, or an `accountNames` value.
+The `accountId` must be a safe stable identifier because the connector uses it
+in local config, outputs, audit records, and secret reference names. It is not
+an account selector rule. `email_search` and `email_get_message` accept the
+configured email address, display name, or an `accountSelectorRules` value. Legacy
+configs with `alias` still load, but `alias` is compatibility-only and never
+participates in selector matching.
+The field name `accountNames` has no selector-matching behavior in this
+version; leave selector text in `accountSelectorRules`.
 
 ### macOS Keychain Secret Refs
 
@@ -149,7 +156,7 @@ If OAuth terminology is in the way, use the setup wizard:
 
 The wizard asks for:
 
-- a local alias, such as `gmail_personal_1`;
+- a local account ID, such as `gmail_personal_1`;
 - the Gmail address;
 - which saved Google OAuth client profile to use, or whether to create a new
   one;
@@ -172,7 +179,7 @@ Non-interactive examples:
 # Reuse the saved profile named main.
 /Users/l/Source/email-connector/bin/email-connector.mjs gmail setup --open \
   --oauth-client main \
-  --alias gmail_personal_2 \
+  --account-id gmail_personal_2 \
   --address you@example.com
 
 # Add or replace a saved profile named main, then authorize an account.
@@ -180,7 +187,7 @@ Non-interactive examples:
   --oauth-client main \
   --client-id google-oauth-client-id.apps.googleusercontent.com \
   --client-secret yes \
-  --alias gmail_personal_2 \
+  --account-id gmail_personal_2 \
   --address you@example.com
 ```
 
@@ -230,15 +237,15 @@ email-connector mcp
 ## Security Notes
 
 This is a local bridge, not a hardened isolation boundary. It makes the safe path
-easy: agents get read-only mailbox data and never receive OAuth secrets. It does
-not stop a fully privileged local process from reading your config, changing the
-code, or calling Keychain directly.
+easy: agents get policy-gated mailbox tools and never receive OAuth secrets. It
+does not stop a fully privileged local process from reading your config,
+changing the code, or calling Keychain directly.
 
 Recommended agent posture:
 
 - Codex: use the MCP tools or CLI commands.
-- PI: give it fixed read-only tool access; do not grant bash, Keychain, network
-  install, or dynamic tool-discovery powers for mailbox lookup.
+- PI: give it fixed policy-filtered tool access; do not grant bash, Keychain,
+  network install, or dynamic tool-discovery powers for mailbox lookup.
 - Humans: perform OAuth onboarding and Keychain writes manually.
 
 ## References

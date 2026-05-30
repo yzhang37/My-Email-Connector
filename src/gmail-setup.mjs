@@ -19,7 +19,8 @@ const DEFAULT_GOOGLE_OAUTH_PROFILE = "main";
 export async function runGmailSetup(options = {}) {
   const prompt = createPrompt();
   try {
-    const alias = await valueOrPrompt(prompt, options.alias, "Account alias, e.g. gmail_personal_1");
+    const requestedAccountId = resolveAccountIdInput(options.accountId, options.alias);
+    const accountId = await valueOrPrompt(prompt, requestedAccountId, "Account ID, e.g. gmail_personal_1");
     const address = await valueOrPrompt(prompt, options.address, "Gmail address");
     const port = options.port ? Number(options.port) : 0;
     const configPath = path.resolve(expandHome(options.config || defaultConfigPath()));
@@ -30,7 +31,7 @@ export async function runGmailSetup(options = {}) {
       config,
       configPath
     });
-    const servicePrefix = `email-connector.${alias}`;
+    const servicePrefix = `email-connector.${accountId}`;
     const refreshTokenRef = {
       type: "macos-keychain",
       service: `${servicePrefix}.refresh-token`,
@@ -79,7 +80,7 @@ export async function runGmailSetup(options = {}) {
 
     upsertGmailAccountConfig({
       configPath,
-      alias,
+      accountId,
       address,
       clientId: oauthClient.clientId,
       clientSecretRef: oauthClient.clientSecretRef,
@@ -89,7 +90,7 @@ export async function runGmailSetup(options = {}) {
 
     process.stdout.write("\nGmail setup complete.\n");
     process.stdout.write(`Config: ${configPath}\n`);
-    process.stdout.write(`Account alias: ${alias}\n`);
+    process.stdout.write(`Account ID: ${accountId}\n`);
     if (oauthClient.name) {
       process.stdout.write(`Google OAuth client profile: ${oauthClient.name}\n`);
     }
@@ -152,10 +153,11 @@ export async function exchangeCodeForTokens({ code, clientId, clientSecretRef, r
   return response.json || {};
 }
 
-export function upsertGmailAccountConfig({ configPath, alias, address, clientId, clientSecretRef, oauthClientName, refreshTokenRef }) {
+export function upsertGmailAccountConfig({ configPath, accountId, alias, address, clientId, clientSecretRef, oauthClientName, refreshTokenRef }) {
+  const id = resolveAccountIdInput(accountId, alias);
   const config = readOrCreateConfig(configPath);
   const account = {
-    alias,
+    accountId: id,
     provider: "gmail",
     address,
     displayName: address,
@@ -173,7 +175,7 @@ export function upsertGmailAccountConfig({ configPath, alias, address, clientId,
     account.oauth.oauthClientName = oauthClientName;
   }
 
-  const index = config.accounts.findIndex((item) => item.alias === alias);
+  const index = config.accounts.findIndex((item) => (item.accountId || item.alias) === id);
   if (index >= 0) {
     config.accounts[index] = account;
   } else {
@@ -183,6 +185,17 @@ export function upsertGmailAccountConfig({ configPath, alias, address, clientId,
   fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
   fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   fs.chmodSync(configPath, 0o600);
+}
+
+function resolveAccountIdInput(accountId, alias) {
+  const configuredAccountId = accountId == null ? "" : String(accountId).trim();
+  const legacyAlias = alias == null ? "" : String(alias).trim();
+  if (configuredAccountId && legacyAlias && configuredAccountId !== legacyAlias) {
+    throw new ConnectorError("accountId and legacy alias must be identical when both are present.", {
+      code: "ACCOUNT_ID_ALIAS_MISMATCH"
+    });
+  }
+  return configuredAccountId || legacyAlias;
 }
 
 export function listGoogleOAuthClients(config) {
@@ -196,13 +209,16 @@ export function listGoogleOAuthClients(config) {
   const explicitClientIds = new Set(explicit.map((item) => item.clientId));
   const derived = (config.accounts || [])
     .filter((account) => account.enabled !== false && account.provider === "gmail" && account.oauth?.clientId && !explicitClientIds.has(account.oauth.clientId))
-    .map((account) => ({
-      name: `account:${account.alias}`,
-      source: "existing-account",
-      label: `${account.alias} (from existing account)`,
-      clientId: account.oauth.clientId,
-      clientSecretRef: account.oauth.clientSecretRef
-    }));
+    .map((account) => {
+      const accountId = account.accountId || account.alias;
+      return {
+        name: `account:${accountId}`,
+        source: "existing-account",
+        label: `${accountId} (from existing account)`,
+        clientId: account.oauth.clientId,
+        clientSecretRef: account.oauth.clientSecretRef
+      };
+    });
 
   return [...explicit, ...derived];
 }

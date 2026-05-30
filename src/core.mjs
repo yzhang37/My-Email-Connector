@@ -18,7 +18,7 @@ export function createConnector(options = {}) {
 
   function providerFor(accountSelector) {
     const account = getAccount(config, accountSelector);
-    const key = account.alias;
+    const key = account.accountId;
     if (!providerCache.has(key)) {
       providerCache.set(key, {
         account,
@@ -264,7 +264,7 @@ function publicPolicy(policy) {
 
 function accountHealth(account) {
   return {
-    alias: account.alias,
+    accountId: account.accountId,
     provider: account.provider,
     address: account.address,
     enabled: account.enabled,

@@ -24,9 +24,11 @@ function mockConnector(policy = {}) {
     policy,
     accounts: [
       {
-        alias: "demo",
+        accountId: "demo",
         provider: "mock",
         address: "demo@example.com",
+        displayName: "Demo Mailbox",
+        accountSelectorRules: ["demo"],
         mockFile: "fixtures/mock-mailbox.json",
       },
     ],
@@ -69,20 +71,22 @@ test("normalizes a mock account config", () => {
     version: 1,
     accounts: [
       {
-        alias: "demo",
+        accountId: "demo",
         provider: "mock",
         address: "demo@example.com",
+        displayName: "Demo Mailbox",
         mockFile: "fixtures/mock-mailbox.json",
       },
     ],
   }, root);
 
-  assert.equal(config.accounts[0].alias, "demo");
-  assert.deepEqual(config.accounts[0].accountNames, []);
+  assert.equal(config.accounts[0].accountId, "demo");
+  assert.equal(config.accounts[0].alias, undefined);
+  assert.deepEqual(config.accounts[0].accountSelectorRules, []);
   assert.equal(config.policy.maxResultsLimit, 25);
 });
 
-test("normalizes configured account names", () => {
+test("normalizes configured account selector rules", () => {
   const config = normalizeConfig({
     version: 1,
     accounts: [
@@ -91,13 +95,83 @@ test("normalizes configured account names", () => {
         provider: "mock",
         address: "johnyin@bu.edu",
         displayName: "BU Gmail",
-        accountNames: ["my BU mailbox", "school mail"],
+        accountSelectorRules: ["my BU mailbox", "school mail"],
         mockFile: "fixtures/mock-mailbox.json",
       },
     ],
   }, root);
 
-  assert.deepEqual(config.accounts[0].accountNames, ["my BU mailbox", "school mail"]);
+  assert.deepEqual(config.accounts[0].accountSelectorRules, ["my BU mailbox", "school mail"]);
+});
+
+test("accountNames is ignored by selector matching", async () => {
+  const connector = connectorWithAccounts([
+    {
+      accountId: "future_field",
+      provider: "mock",
+      address: "future@example.com",
+      displayName: "Future Mail",
+      accountNames: ["Future Alias"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  await assert.rejects(() => connector.search({
+    account: "Future Alias",
+    query: "contract",
+    purpose: "Verify future field is ignored by selector matching.",
+  }), /Unknown or disabled account selector/);
+
+  const output = await connector.search({
+    account: "future@example.com",
+    query: "contract",
+    purpose: "Verify address selector still works.",
+  });
+  assert.equal(output.results[0].accountId, "future_field");
+
+  const publicAccounts = connector.listAccounts();
+  assert.equal(Object.prototype.hasOwnProperty.call(publicAccounts.accounts[0], "accountNames"), false);
+  assert.deepEqual(publicAccounts.accounts[0].accountSelectorRules, []);
+});
+
+test("rejects conflicting accountId and legacy alias", () => {
+  assert.throws(() => normalizeConfig({
+    version: 1,
+    accounts: [
+      {
+        accountId: "new_id",
+        alias: "old_id",
+        provider: "mock",
+        address: "demo@example.com",
+        mockFile: "fixtures/mock-mailbox.json",
+      },
+    ],
+  }, root), /accountId and legacy alias/);
+});
+
+test("legacy alias and accountId do not participate in selector matching", async () => {
+  const connector = connectorWithAccounts([
+    {
+      alias: "legacy_only",
+      provider: "mock",
+      address: "legacy@example.com",
+      displayName: "Legacy Mail",
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  await assert.rejects(() => connector.search({
+    account: "legacy_only",
+    query: "contract",
+    purpose: "Verify machine id is not a selector rule.",
+  }), /Unknown or disabled account selector/);
+
+  const output = await connector.search({
+    account: "legacy@example.com",
+    query: "contract",
+    purpose: "Verify explicit address selector still works.",
+  });
+  assert.equal(output.results[0].accountId, "legacy_only");
 });
 
 test("rejects raw secret-like config keys", () => {
@@ -117,14 +191,14 @@ test("rejects raw secret-like config keys", () => {
   }, root), /Raw secret-like config key/);
 });
 
-test("rejects duplicate aliases", () => {
+test("rejects duplicate account ids", () => {
   assert.throws(() => normalizeConfig({
     version: 1,
     accounts: [
-      { alias: "demo", provider: "mock" },
-      { alias: "demo", provider: "mock" },
+      { accountId: "demo", provider: "mock" },
+      { accountId: "demo", provider: "mock" },
     ],
-  }, root), /Duplicate account alias/);
+  }, root), /Duplicate accountId/);
 });
 
 test("strips html and limits snippets", () => {
@@ -141,8 +215,8 @@ test("redacts obvious token patterns from message bodies", () => {
 test("lists public accounts without secret material", () => {
   const connector = mockConnector();
   const output = connector.listAccounts();
-  assert.deepEqual(output.accounts.map((account) => account.alias), ["demo"]);
-  assert.deepEqual(output.accounts[0].accountNames, []);
+  assert.deepEqual(output.accounts.map((account) => account.accountId), ["demo"]);
+  assert.deepEqual(output.accounts[0].accountSelectorRules, ["demo"]);
   assert.equal(JSON.stringify(output).includes("refresh"), false);
 });
 
@@ -154,7 +228,7 @@ test("search requires a purpose by default", async () => {
   }), /purpose/i);
 });
 
-test("searches a mock mailbox by explicit account alias", async () => {
+test("searches a mock mailbox by configured account selector rule", async () => {
   const connector = mockConnector();
   const output = await connector.search({
     account: "demo",
@@ -163,6 +237,7 @@ test("searches a mock mailbox by explicit account alias", async () => {
   });
   assert.equal(output.count, 1);
   assert.equal(output.results[0].id, "mock-001");
+  assert.equal(output.results[0].accountId, "demo");
 });
 
 test("search accepts mailbox email address as account selector", async () => {
@@ -174,18 +249,19 @@ test("search accepts mailbox email address as account selector", async () => {
   });
   assert.equal(output.count, 1);
   assert.equal(output.results[0].account, "demo");
+  assert.equal(output.results[0].accountId, "demo");
   assert.equal(output.results[0].accountAddress, "demo@example.com");
-  assert.equal(output.results[0].accountDisplayName, "demo");
+  assert.equal(output.results[0].accountDisplayName, "Demo Mailbox");
 });
 
-test("search accepts configured account names and sentence selectors", async () => {
+test("search accepts configured account selector rules and sentence selectors", async () => {
   const connector = connectorWithAccounts([
     {
       alias: "gmail_bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
-      accountNames: ["BU", "Boston University", "波士顿大学", "波大"],
+      accountSelectorRules: ["BU", "Boston University", "波士顿大学", "波大"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -258,7 +334,7 @@ test("[samples] meeboss rule matching behavior", async () => {
       provider: "mock",
       address: "short@example.com",
       displayName: "MeeBoss Short",
-      accountNames: ["MeeBoss"],
+      accountSelectorRules: ["MeeBoss"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -276,7 +352,7 @@ test("[samples] meeboss rule matching behavior", async () => {
       provider: "mock",
       address: "internal@example.com",
       displayName: "MeeBoss Internal",
-      accountNames: ["MeeBoss Internal"],
+      accountSelectorRules: ["MeeBoss Internal"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -300,7 +376,7 @@ test("[samples] meeboss rule matching behavior", async () => {
       provider: "mock",
       address: "generic@example.com",
       displayName: "MeeBoss Generic",
-      accountNames: ["MeeBoss"],
+      accountSelectorRules: ["MeeBoss"],
       mockFile: "fixtures/mock-mailbox.json",
     },
     {
@@ -308,7 +384,7 @@ test("[samples] meeboss rule matching behavior", async () => {
       provider: "mock",
       address: "internal@example.com",
       displayName: "MeeBoss Internal",
-      accountNames: ["MeeBoss Internal"],
+      accountSelectorRules: ["MeeBoss Internal"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -327,7 +403,7 @@ test("[samples] fail closed is by distinct account, not rule count", async () =>
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU",
-      accountNames: ["BU", "BU大学", "BU 大学"],
+      accountSelectorRules: ["BU", "BU大学", "BU 大学"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -347,7 +423,7 @@ test("account selectors match punctuation-split domains and keep space phrase di
       provider: "mock",
       address: "zhenghang.yin@bluorion.com",
       displayName: "Zhenghang Yin - bluorion.com",
-      accountNames: ["bluorion.com"],
+      accountSelectorRules: ["bluorion.com"],
       mockFile: "fixtures/mock-mailbox.json",
     },
     {
@@ -355,7 +431,7 @@ test("account selectors match punctuation-split domains and keep space phrase di
       provider: "mock",
       address: "phrase@example.com",
       displayName: "BluOrion Phrase",
-      accountNames: ["bluorion com"],
+      accountSelectorRules: ["bluorion com"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -391,7 +467,7 @@ test("account selector matching supports swappable sequence matcher strategies",
         provider: "mock",
         address: "johnyin@bu.edu",
         displayName: "BU Gmail",
-        accountNames: ["BU"],
+        accountSelectorRules: ["BU"],
         mockFile: "fixtures/mock-mailbox.json",
       },
     ],
@@ -453,7 +529,7 @@ test("duplicate exact account selectors fail closed", async () => {
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
-      accountNames: ["shared mailbox"],
+      accountSelectorRules: ["shared mailbox"],
       mockFile: "fixtures/mock-mailbox.json",
     },
     {
@@ -461,7 +537,7 @@ test("duplicate exact account selectors fail closed", async () => {
       provider: "mock",
       address: "person@example.com",
       displayName: "Personal Gmail",
-      accountNames: ["shared mailbox"],
+      accountSelectorRules: ["shared mailbox"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -955,7 +1031,7 @@ test("Gmail setup config upsert writes only secret refs", async () => {
   try {
     upsertGmailAccountConfig({
       configPath,
-      alias: "gmail_test",
+      accountId: "gmail_test",
       address: "you@example.com",
       clientId: "client-id",
       refreshTokenRef: {
@@ -972,10 +1048,33 @@ test("Gmail setup config upsert writes only secret refs", async () => {
 
     const text = await fs.promises.readFile(configPath, "utf8");
     const parsed = JSON.parse(text);
+    assert.equal(parsed.accounts[0].accountId, "gmail_test");
+    assert.equal(parsed.accounts[0].alias, undefined);
     assert.equal(parsed.accounts[0].enabled, true);
     assert.equal(parsed.accounts[0].oauth.clientId, "client-id");
     assert.equal(text.includes("refresh_token"), false);
     assert.equal(text.includes("client_secret"), false);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("Gmail setup upsert rejects conflicting accountId and legacy alias", async () => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
+  const configPath = path.join(tempDir, "accounts.json");
+  try {
+    assert.throws(() => upsertGmailAccountConfig({
+      configPath,
+      accountId: "new_id",
+      alias: "old_id",
+      address: "you@example.com",
+      clientId: "client-id",
+      refreshTokenRef: {
+        type: "macos-keychain",
+        service: "email-connector.new_id.refresh-token",
+        account: "you@example.com",
+      },
+    }), /accountId and legacy alias/);
   } finally {
     await fs.promises.rm(tempDir, { recursive: true, force: true });
   }
@@ -997,7 +1096,7 @@ test("Gmail setup stores reusable OAuth client profiles without raw secrets", as
     });
     upsertGmailAccountConfig({
       configPath,
-      alias: "gmail_test",
+      accountId: "gmail_test",
       address: "you@example.com",
       clientId: profile.clientId,
       clientSecretRef: profile.clientSecretRef,

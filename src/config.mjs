@@ -78,8 +78,8 @@ export function normalizeConfig(parsed, baseDir = process.cwd(), options = {}) {
     throw new ConnectorError("Config must include at least one account.", { code: "NO_ACCOUNTS" });
   }
 
-  const aliases = new Set();
-  const accounts = parsed.accounts.map((account) => normalizeAccount(account, aliases, baseDir));
+  const accountIds = new Set();
+  const accounts = parsed.accounts.map((account) => normalizeAccount(account, accountIds, baseDir));
   const sequenceMatcher = options.sequenceMatcher || DEFAULT_SEQUENCE_MATCHER;
   assertSequenceMatcher(sequenceMatcher);
 
@@ -92,56 +92,65 @@ export function normalizeConfig(parsed, baseDir = process.cwd(), options = {}) {
   };
 }
 
-function normalizeAccount(account, aliases, baseDir) {
+function normalizeAccount(account, accountIds, baseDir) {
   if (!account || typeof account !== "object") {
     throw new ConnectorError("Each account must be an object.", { code: "INVALID_ACCOUNT" });
   }
 
-  const alias = String(account.alias || "").trim();
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,62}$/.test(alias)) {
-    throw new ConnectorError("Account alias must be 2-63 chars: letters, digits, underscore, or hyphen.", {
-      code: "INVALID_ACCOUNT_ALIAS"
+  const configuredAccountId = account.accountId == null ? "" : String(account.accountId).trim();
+  const legacyAlias = account.alias == null ? "" : String(account.alias).trim();
+  if (configuredAccountId && legacyAlias && configuredAccountId !== legacyAlias) {
+    throw new ConnectorError("accountId and legacy alias must be identical when both are present.", {
+      code: "ACCOUNT_ID_ALIAS_MISMATCH"
     });
   }
-  if (aliases.has(alias)) {
-    throw new ConnectorError(`Duplicate account alias: ${alias}`, { code: "DUPLICATE_ACCOUNT_ALIAS" });
+
+  const accountId = configuredAccountId || legacyAlias;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,62}$/.test(accountId)) {
+    throw new ConnectorError("Account accountId must be 2-63 chars: letters, digits, underscore, or hyphen.", {
+      code: "INVALID_ACCOUNT_ID"
+    });
   }
-  aliases.add(alias);
+  if (accountIds.has(accountId)) {
+    throw new ConnectorError(`Duplicate accountId: ${accountId}`, { code: "DUPLICATE_ACCOUNT_ID" });
+  }
+  accountIds.add(accountId);
 
   const provider = String(account.provider || "").trim();
   if (!["mock", "gmail", "microsoft-graph"].includes(provider)) {
-    throw new ConnectorError(`Unsupported provider for ${alias}.`, { code: "UNSUPPORTED_PROVIDER" });
+    throw new ConnectorError(`Unsupported provider for ${accountId}.`, { code: "UNSUPPORTED_PROVIDER" });
   }
 
   const address = String(account.address || "");
-  const displayName = account.displayName ? String(account.displayName) : alias;
-  const accountNames = normalizeAccountNames(account.accountNames);
+  const configuredDisplayName = account.displayName ? String(account.displayName) : "";
+  const displayName = configuredDisplayName || address || accountId;
+  const accountSelectorRules = normalizeAccountSelectorRules(account.accountSelectorRules);
 
   return Object.freeze({
     ...account,
-    alias,
+    accountId,
+    alias: legacyAlias || undefined,
     provider,
     address,
     displayName,
-    accountNames,
+    accountSelectorRules,
     enabled: account.enabled !== false,
     selectorRules: compileAccountSelectorRules({
-      alias,
       address,
-      displayName,
-      accountNames
+      displayName: configuredDisplayName,
+      accountSelectorRules
     }),
     baseDir
   });
 }
 
-function normalizeAccountNames(value) {
+function normalizeAccountSelectorRules(value) {
   if (value == null) {
     return [];
   }
   if (!Array.isArray(value)) {
-    throw new ConnectorError("accountNames must be an array of strings.", {
-      code: "INVALID_ACCOUNT_NAMES"
+    throw new ConnectorError("accountSelectorRules must be an array of strings.", {
+      code: "INVALID_ACCOUNT_SELECTOR_RULES"
     });
   }
   return value
@@ -153,11 +162,11 @@ export function listPublicAccounts(config) {
   return config.accounts
     .filter((account) => account.enabled)
     .map((account) => ({
-      alias: account.alias,
+      accountId: account.accountId,
       provider: account.provider,
       address: account.address,
       displayName: account.displayName,
-      accountNames: account.accountNames,
+      accountSelectorRules: account.accountSelectorRules,
       capabilities: providerCapabilities(account.provider)
     }));
 }
@@ -172,7 +181,7 @@ function providerCapabilities(provider) {
 export function getAccount(config, selector) {
   const account = resolveAccount(config, selector);
   if (!account) {
-    throw new ConnectorError("Unknown or disabled account selector. Use an email address, alias, display name, configured accountNames entry, or a sentence containing one configured account rule.", {
+    throw new ConnectorError("Unknown or disabled account selector. Use an email address, display name, string listed in accountSelectorRules, or a sentence containing one configured account rule.", {
       code: "UNKNOWN_ACCOUNT",
       safeDetails: { account: selector }
     });
@@ -204,7 +213,7 @@ function uniqueOrAmbiguous(selector, matches) {
   if (matches.length === 1) {
     return matches[0];
   }
-  throw new ConnectorError("Account selector matched multiple enabled accounts. Use the exact email address or a configured account name.", {
+  throw new ConnectorError("Account selector matched multiple enabled accounts. Use the exact email address or a less ambiguous accountSelectorRules string.", {
     code: "AMBIGUOUS_ACCOUNT",
     safeDetails: {
       account: selector,
@@ -236,10 +245,9 @@ function normalizeSelectorText(value) {
 
 function compileAccountSelectorRules(account) {
   const candidates = [
-    account.alias,
     account.address,
     account.displayName,
-    ...(account.accountNames || []),
+    ...(account.accountSelectorRules || []),
   ].filter(Boolean);
 
   const dedup = new Set();
