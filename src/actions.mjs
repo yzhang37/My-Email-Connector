@@ -2,6 +2,7 @@ import { ConnectorError, toSafeError } from "./errors.mjs";
 import { assertNotEmergencyStopped } from "./emergency-stop.mjs";
 import { sharedAuditor } from "./audit.mjs";
 import { createPendingAction } from "./pending-actions.mjs";
+import { checkProviderScope } from "./scope-check.mjs";
 import {
   assertWriteAllowed,
   requiresConfirmation,
@@ -11,7 +12,7 @@ import {
 
 // Wrap every connector write action with policy gate + audit + dry-run.
 // Read actions also pass through for audit but skip allowlist/confirmation.
-export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, confirmed = false }) {
+export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, confirmed = false, provider, grantedScopes }) {
   const auditor = sharedAuditor();
 
   // Build warnings if permissions come from insecure source
@@ -90,6 +91,17 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
 
       // Execute
       try {
+        // Provider scope check
+        if (provider && grantedScopes) {
+          const scopeCheck = checkProviderScope(action, provider, grantedScopes);
+          if (!scopeCheck.ok) {
+            throw new ConnectorError(scopeCheck.error.message, {
+              code: "PROVIDER_SCOPE_MISSING",
+              safeDetails: { action, requiredScope: scopeCheck.requiredScope },
+            });
+          }
+        }
+
         const result = await fn();
         auditor.record({
           action,

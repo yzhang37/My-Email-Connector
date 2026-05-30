@@ -64,6 +64,8 @@ export function createConnector(options = {}) {
       policy: config.policy,
       accountPermissions: account.permissions || null,
       confirmed: confirm,
+      provider: account.provider,
+      grantedScopes: account.oauth?.scope ? account.oauth.scope.split(/\s+/) : undefined,
     });
   }
 
