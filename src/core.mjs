@@ -445,7 +445,7 @@ export function createConnector(options = {}) {
       // Execute the original action
       const { action, targetIds } = entry;
       try {
-        const execResult = await executeAction(action, account, targetIds, { secretResolver, config });
+        const execResult = await executeAction(action, account, targetIds, { secretResolver, config, boundContent: entry.boundContent });
         return { ok: true, message: "Action confirmed and executed.", result: execResult };
       } catch (e) {
         return { ok: false, errorCode: "EXECUTION_FAILED", message: `Action execution failed: ${e.message}` };
@@ -500,7 +500,7 @@ export function safeResult(fn) {
 
 // ── Pending action execution helper ───────────────────────────────────
 
-async function executeAction(action, account, targetIds, { secretResolver, config }) {
+async function executeAction(action, account, targetIds, { secretResolver, config, boundContent = {} }) {
   const provider = createProvider(account, { secretResolver, policy: config.policy });
   const id = targetIds.length ? targetIds[0] : undefined;
 
@@ -542,16 +542,17 @@ async function executeAction(action, account, targetIds, { secretResolver, confi
       return { ok: true, action, targetIds };
     // Labels
     case "label.create":
-      return { ok: true, action, targetIds, note: "requires name in boundContent" };
+      await provider.createLabel({ name: boundContent.name || "Untitled" });
+      return { ok: true, action, targetIds };
     case "message.move":
-      if (id) await provider.moveMessage({ id, labelId: targetIds[1] || "" });
+      if (id) await provider.moveMessage({ id, labelId: boundContent.labelId || targetIds[1] || "" });
       return { ok: true, action, targetIds };
     // Drafts
     case "draft.create":
-      await provider.createDraft({ to: [], subject: "", body: "" });
+      await provider.createDraft({ to: boundContent.to || [], subject: boundContent.subject || "", body: boundContent.body || "" });
       return { ok: true, action, targetIds };
     case "draft.replace":
-      if (id) await provider.replaceDraft({ id, to: [], subject: "", body: "" });
+      if (id) await provider.replaceDraft({ id, to: boundContent.to || [], subject: boundContent.subject || "", body: boundContent.body || "" });
       return { ok: true, action, targetIds };
     case "draft.delete":
       if (id) await provider.deleteDraft({ id });
