@@ -120,7 +120,7 @@ async function callTool(connector, params) {
 
     // Pending action confirmation
     email_pending_action_confirm: () =>
-      toolResult(connector.confirmPendingAction(args.pendingActionId)),
+      connector.confirmAndExecute(args.pendingActionId).then(toolResult),
   };
 
   if (routes[name]) {

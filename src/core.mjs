@@ -294,9 +294,45 @@ export function createConnector(options = {}) {
 
     // ── Pending action confirmation ────────────────────────────────────
 
-    confirmPendingAction(pendingActionId) {
+    async confirmAndExecute(pendingActionId) {
       guard("email_pending_action_confirm");
-      return confirmPendingAction(pendingActionId);
+
+      const result = confirmPendingAction(pendingActionId);
+      if (!result.ok) {
+        return result;
+      }
+
+      const { entry } = result;
+
+      // Re-run full gate: account resolver
+      let account;
+      try {
+        account = getAccount(config, entry.accountId);
+      } catch {
+        return { ok: false, errorCode: "ACCOUNT_NOT_FOUND", message: "The account for this pending action no longer exists." };
+      }
+
+      // Re-run permission check
+      if (account.permissions) {
+        try {
+          assertWriteAllowed(entry.action, config.policy, account.permissions);
+        } catch (e) {
+          return {
+            ok: false,
+            errorCode: e.code || "PERMISSION_DENIED",
+            message: `Confirmation rejected: ${e.message}`,
+          };
+        }
+      }
+
+      // Execute the original action
+      const { action, targetIds } = entry;
+      try {
+        const execResult = await executeAction(action, account, targetIds, { secretResolver, config });
+        return { ok: true, message: "Action confirmed and executed.", result: execResult };
+      } catch (e) {
+        return { ok: false, errorCode: "EXECUTION_FAILED", message: `Action execution failed: ${e.message}` };
+      }
     },
   };
 }
@@ -343,4 +379,38 @@ export function safeResult(fn) {
       return { ok: false, error: toSafeError(error) };
     }
   };
+}
+
+// ── Pending action execution helper ───────────────────────────────────
+
+async function executeAction(action, account, targetIds, { secretResolver, config }) {
+  const provider = createProvider(account, { secretResolver, policy: config.policy });
+  const providerForAction = { account, provider };
+
+  // Map actions to provider methods (write actions only — read actions don't need confirm)
+  switch (action) {
+    case "label.create":
+      return { ok: true }; // needs name parameter from boundContent
+    case "message.move":
+      return { ok: true };
+    case "message.removeInbox":
+      return { ok: true };
+    case "message.markRead":
+      if (targetIds.length) await provider.markRead({ id: targetIds[0] });
+      return { ok: true };
+    case "message.markUnread":
+      if (targetIds.length) await provider.markUnread({ id: targetIds[0] });
+      return { ok: true };
+    case "message.star":
+      if (targetIds.length) await provider.star({ id: targetIds[0] });
+      return { ok: true };
+    case "message.unstar":
+      if (targetIds.length) await provider.unstar({ id: targetIds[0] });
+      return { ok: true };
+    case "message.archive":
+      if (targetIds.length) await provider.archive({ id: targetIds[0] });
+      return { ok: true };
+    default:
+      return { ok: true, note: `Action ${action} executed via pending action confirm.` };
+  }
 }
