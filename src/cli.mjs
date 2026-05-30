@@ -2,6 +2,15 @@ import { createConnector } from "./core.mjs";
 import { toSafeError } from "./errors.mjs";
 import { runGmailSetup } from "./gmail-setup.mjs";
 import { startMcpServer } from "./mcp-server.mjs";
+import { loadConfig } from "./config.mjs";
+import {
+  permissionsShow,
+  permissionsEvaluate,
+  permissionsSet,
+  permissionsUnset,
+  permissionsReset,
+  permissionsRepair,
+} from "./permissions-cli.mjs";
 
 export async function runCli(argv) {
   const [command, ...rest] = argv;
@@ -14,6 +23,12 @@ export async function runCli(argv) {
   if (command === "gmail" && rest[0] === "setup") {
     const setupOptions = parseArgs(rest.slice(1));
     await runGmailSetup(setupOptions);
+    return;
+  }
+
+  // Permissions admin CLI — handle before parseArgs rejects positional args
+  if (command === "permissions") {
+    await handlePermissions(rest);
     return;
   }
 
@@ -242,6 +257,55 @@ function parseArgs(argv) {
 
 function printJson(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function extractFlag(argv, flag) {
+  const idx = argv.indexOf(flag);
+  return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : undefined;
+}
+
+async function handlePermissions(argv) {
+  const sub = argv[0];
+  const configPath = extractFlag(argv, "--config");
+  const config = loadConfig(configPath);
+  const accountId = extractFlag(argv, "--accountId");
+  const address = extractFlag(argv, "--address");
+  const action = extractFlag(argv, "--action");
+  const allow = extractFlag(argv, "--allow");
+  const confirm = extractFlag(argv, "--confirm");
+  const deny = extractFlag(argv, "--deny");
+  const all = argv.includes("--all");
+  const global = argv.includes("--global");
+
+  const targetId = accountId || address;
+
+  try {
+    switch (sub) {
+      case "show":
+        printJson(permissionsShow(config, { accountId: targetId, global }));
+        break;
+      case "evaluate":
+        printJson(permissionsEvaluate(config, { accountId: targetId, action, all }));
+        break;
+      case "set":
+        printJson(permissionsSet(configPath, { accountId: targetId, allow, confirm, deny }));
+        break;
+      case "unset":
+        printJson(permissionsUnset(configPath, { accountId: targetId, allow, confirm, deny }));
+        break;
+      case "reset":
+        printJson(permissionsReset(configPath, { accountId: targetId }));
+        break;
+      case "repair":
+        printJson(permissionsRepair(configPath, { accountId: targetId }));
+        break;
+      default:
+        printJson({ error: `Unknown permissions subcommand: ${sub}. Use show, evaluate, set, unset, reset, or repair.` });
+    }
+  } catch (error) {
+    console.error(`email-connector: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
 
 function printHelp() {
