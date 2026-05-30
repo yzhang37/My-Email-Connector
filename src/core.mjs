@@ -447,8 +447,30 @@ export function createConnector(options = {}) {
       const { action, targetIds } = entry;
       try {
         const execResult = await executeAction(action, account, targetIds, { secretResolver, config, boundContent: entry.boundContent });
+
+        // Audit
+        sharedAuditor().record({
+          action,
+          account: account.address,
+          purpose: entry.purpose,
+          targetIds,
+          dryRun: false,
+          confirmed: true,
+          outcome: "success",
+        });
+
         return { ok: true, message: "Action confirmed and executed.", result: execResult };
       } catch (e) {
+        sharedAuditor().record({
+          action,
+          account: account.address,
+          purpose: entry.purpose,
+          targetIds,
+          dryRun: false,
+          confirmed: true,
+          outcome: "error",
+          error: toSafeError(e),
+        });
         return { ok: false, errorCode: "EXECUTION_FAILED", message: `Action execution failed: ${e.message}` };
       }
     },
