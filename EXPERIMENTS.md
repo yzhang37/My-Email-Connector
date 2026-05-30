@@ -243,21 +243,17 @@ Actions:
 - Inspected current implementation files for permissions, policy, actions,
   core dispatch, pending actions, emergency stop, secure-store access, CLI,
   MCP surface, providers, examples, README, and tests.
-- Ran targeted offline test commands:
-  `node test/run-tests.mjs --grep "write action permission deny is audited|pending draft create hashes subject and body|getMessage provider failure audits exactly once"`
-  and
-  `node test/run-tests.mjs --grep "permission deny audits failure in actionWrapper"`.
+- Ran targeted offline test command against current HEAD:
+  `node test/run-tests.mjs --grep "write action permission deny is audited|search permission deny is audited|getMessage provider failure audits exactly once|pending draft hash verification passes"`.
 
 Observation path and harness side effects:
 
-- Source inspection included uncommitted changes in `src/core.mjs`,
-  `src/pending-actions.mjs`, and `test/run-tests.mjs` made before this review.
+- Source inspection initially overlapped with concurrent edits in
+  `src/core.mjs`, `src/pending-actions.mjs`, and `test/run-tests.mjs`; those
+  changes were then committed at `93b3bb7`.
 - The targeted test commands were offline/mock-only and did not access Gmail,
   Microsoft Graph, live OAuth, Keychain secret values, or live mailbox state.
-- The first targeted grep returned `0 tests passed`, showing the newly appended
-  regression tests are currently placed after the runner loop and do not run.
-- The existing earlier permission-deny audit test still ran and passed with
-  `1 tests passed`.
+- The current targeted grep ran 4 tests and all passed.
 
 Result:
 

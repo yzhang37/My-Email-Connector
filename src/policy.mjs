@@ -218,28 +218,11 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
     return;
   }
 
-  // Legacy: no account permissions → read actions always allowed.
-  const readActions = new Set([
-    ACTIONS.LABELS_LIST,
-    ACTIONS.DRAFT_LIST,
-    ACTIONS.DRAFT_GET,
-  ]);
-  if (readActions.has(action)) {
-    return;
-  }
-
-  // permissionsRef was set but secure store read failed → CONFIG_ERROR
-  // (This shouldn't happen because normalizeAccount would have set permissions=null,
-  //  but we still have the old writeAllowlist fallback for accounts without permissionsRef.)
-
-  // Legacy fallback: no account permissions → use old writeAllowlist behavior.
-  const allowlist = policy.writeAllowlist || [];
-  if (!allowlist.includes(action)) {
-    throw new ConnectorError(
-      `Action "${action}" is not allowed by current policy. Add it to writeAllowlist to enable, or configure per-account permissions.`,
-      { code: "ACTION_NOT_ALLOWED", safeDetails: { action } },
-    );
-  }
+  // No account permissions configured → CONFIG_ERROR.
+  throw new ConnectorError(
+    "This account has no permissions configured. Every account must have a permissions field or permissionsRef.",
+    { code: "CONFIG_ERROR", safeDetails: { action } },
+  );
 }
 
 export function isReadAction(action) {

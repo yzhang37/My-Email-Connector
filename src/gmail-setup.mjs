@@ -175,6 +175,14 @@ export function upsertGmailAccountConfig({ configPath, accountId, alias, address
     account.oauth.oauthClientName = oauthClientName;
   }
 
+  // Default permissions: inherit global, safe read-only baseline
+  account.permissions = {
+    inheritGlobal: true,
+    allowedActions: ["message.search", "message.get", "labels.list", "draft.list", "draft.get"],
+    confirmationRequired: [],
+    deniedActions: [],
+  };
+
   const index = config.accounts.findIndex((item) => (item.accountId || item.alias) === id);
   if (index >= 0) {
     config.accounts[index] = account;

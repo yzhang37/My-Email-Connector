@@ -30,6 +30,15 @@ function mockConnector(policy = {}) {
         displayName: "Demo Mailbox",
         accountSelectorRules: ["demo"],
         mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: [
+            "labels.list", "label.create", "message.move", "message.removeInbox",
+            "message.markRead", "message.markUnread", "message.star", "message.unstar",
+            "message.archive", "message.moveToReview", "message.moveToDeletionCandidate",
+            "draft.create", "draft.list", "draft.get", "draft.replace", "draft.delete",
+            "message.search", "message.get",
+          ],
+          confirmationRequired: [], deniedActions: [] },
       },
     ],
   }, root);
@@ -589,11 +598,15 @@ test("creating duplicate label returns existing", async () => {
   assert.equal(a.result.label.id, b.result.label.id);
 });
 
-test("label create requires writeAllowlist", async () => {
-  const connector = mockConnector();
+test("label create denied when not in allowedActions", async () => {
+  const connector = connectorWithAccounts([{
+    accountId: "restricted", provider: "mock", address: "r@e.com",
+    accountSelectorRules: ["restricted"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["labels.list"], confirmationRequired: [], deniedActions: [] },
+  }]);
   await assert.rejects(() =>
-    connector.createLabel({ account: "demo", name: "Test", purpose: "Should be blocked by policy." }),
-    /not allowed/,
+    connector.createLabel({ account: "restricted", name: "Test", purpose: "Should be denied by permissions." }),
+    (e) => e.code === "PERMISSION_DENIED",
   );
 });
 
@@ -694,11 +707,15 @@ test("moves message to deletion candidate", async () => {
   assert.ok(result.labelId);
 });
 
-test("org actions require writeAllowlist", async () => {
-  const connector = mockConnector();
+test("org actions denied when not in allowedActions", async () => {
+  const connector = connectorWithAccounts([{
+    accountId: "restricted2", provider: "mock", address: "r2@e.com",
+    accountSelectorRules: ["restricted2"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.search"], confirmationRequired: [], deniedActions: [] },
+  }]);
   await assert.rejects(() =>
-    connector.markRead({ account: "demo", messageId: "mock-001", purpose: "Should be blocked by policy." }),
-    /not allowed/,
+    connector.markRead({ account: "restricted2", messageId: "mock-001", purpose: "Should be denied by permissions." }),
+    (e) => e.code === "PERMISSION_DENIED",
   );
 });
 
@@ -786,11 +803,15 @@ test("draft delete requires confirm=true", async () => {
   );
 });
 
-test("draft create requires writeAllowlist", async () => {
-  const connector = mockConnector();
+test("draft create denied when not in allowedActions", async () => {
+  const connector = connectorWithAccounts([{
+    accountId: "restricted3", provider: "mock", address: "r3@e.com",
+    accountSelectorRules: ["restricted3"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["draft.list"], confirmationRequired: [], deniedActions: [] },
+  }]);
   await assert.rejects(() =>
-    connector.createDraft({ account: "demo", subject: "s", body: "b", purpose: "Should be blocked by policy." }),
-    /not allowed/,
+    connector.createDraft({ account: "restricted3", subject: "s", body: "b", purpose: "Should be denied by permissions." }),
+    (e) => e.code === "PERMISSION_DENIED",
   );
 });
 
