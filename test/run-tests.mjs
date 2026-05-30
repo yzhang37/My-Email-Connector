@@ -1067,11 +1067,14 @@ test("permissionsRef broken blocks getMessage", async () => {
 });
 
 test("global permissionsRef broken blocks all actions", async () => {
+  // NOT_FOUND is now first-run auto-create — test corrupt instead.
+  // Create a config with global permissionsRef pointing to a corrupt service
   const connector = createConnector({
     config: normalizeConfig({
       version: 1,
       policy: {
-        permissionsRef: { type: "macos-keychain", service: "does.not.exist.global", account: "global" },
+        // Use a permissionsRef type that causes corrupt (unknown type)
+        permissionsRef: { type: "broken-type", service: "does.not.exist.global", account: "global" },
         requirePurpose: false,
       },
       accounts: [{
@@ -1085,7 +1088,7 @@ test("global permissionsRef broken blocks all actions", async () => {
     }),
   });
   await assert.rejects(
-    () => connector.search({ account: "demo", query: "test", purpose: "test global broken ref" }),
+    () => connector.search({ account: "demo", query: "test", purpose: "global broken ref blocks all test" }),
     (e) => e.code === "CONFIG_ERROR",
   );
 });

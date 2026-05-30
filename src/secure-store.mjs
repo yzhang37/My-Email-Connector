@@ -38,3 +38,30 @@ export function readSecureStore(service, account) {
     return { ok: false, error: "INVALID_JSON", reason: "Secure store record contains invalid JSON." };
   }
 }
+
+/**
+ * Write a JSON value to macOS Keychain.
+ */
+export function writeSecureStore(service, account, data) {
+  // Delete existing item first.
+  spawnSync(
+    "security",
+    ["delete-generic-password", "-s", service, "-a", account],
+    { timeout: 5000 },
+  );
+
+  const json = JSON.stringify(data);
+  const result = spawnSync(
+    "security",
+    [
+      "add-generic-password",
+      "-s", service,
+      "-a", account,
+      "-w", json,
+      "-U",
+    ],
+    { encoding: "utf8", timeout: 5000 },
+  );
+
+  return result.status === 0;
+}

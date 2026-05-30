@@ -6,7 +6,7 @@ import {
   explainPermissionDenial,
   explainConfirmationRequired,
 } from "./permissions.mjs";
-import { readSecureStore } from "./secure-store.mjs";
+import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
 
 // ── Action registry ────────────────────────────────────────────────────────
 
@@ -78,30 +78,33 @@ export function mergePolicy(policy = {}) {
     ...policy,
   };
 
-  // Global permissions: check permissionsRef first.
-  if (policy.permissionsRef) {
-    const ref = policy.permissionsRef;
-    if (ref.type === "macos-keychain") {
-      const result = readSecureStore(ref.service, ref.account);
-      if (result.ok) {
-        merged.permissions = normalizeGlobalPermissions(result.data);
-        merged._permissionsSource = "secureStore";
-      } else {
-        // Read failed → mark as broken.
-        merged.permissions = normalizeGlobalPermissions({});
-        merged._permissionsSource = "secureStore-broken";
-      }
+  // Global permissions: mandatory secure store.
+  const ref = policy.permissionsRef || {
+    type: "macos-keychain",
+    service: "email-connector.permissions.global",
+    account: "global",
+  };
+
+  if (ref.type === "macos-keychain") {
+    const result = readSecureStore(ref.service, ref.account);
+    if (result.ok) {
+      merged.permissions = normalizeGlobalPermissions(result.data);
+      merged._permissionsSource = "secureStore";
+    } else if (result.error === "NOT_FOUND") {
+      // First run: create empty template in secure store.
+      const empty = { allowedActions: [], confirmationRequired: [], deniedActions: [] };
+      writeSecureStore(ref.service, ref.account, empty);
+      merged.permissions = normalizeGlobalPermissions(empty);
+      merged._permissionsSource = "secureStore";
     } else {
-      // Unknown permissionsRef type → fail closed.
+      // Corrupt / unreadable → fail closed.
       merged.permissions = normalizeGlobalPermissions({});
       merged._permissionsSource = "secureStore-broken";
     }
   } else {
-    // Fallback: inline permissions or default.
-    merged.permissions = normalizeGlobalPermissions(
-      policy.permissions || DEFAULT_POLICY.permissions,
-    );
-    merged._permissionsSource = "localFile";
+    // Unknown permissionsRef type → fail closed.
+    merged.permissions = normalizeGlobalPermissions({});
+    merged._permissionsSource = "secureStore-broken";
   }
 
   return merged;
