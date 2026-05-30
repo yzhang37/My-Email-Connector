@@ -1,19 +1,14 @@
-import { ConnectorError } from "./errors.mjs";
-
 // ═══════════════════════════════════════════════════════════════════════════
 // Provider scope / capability check
 // ═══════════════════════════════════════════════════════════════════════════
 
-// Maps connector actions to required Gmail API scopes.
 const GMAIL_SCOPE_MAP = Object.freeze({
-  // Read
   "message.search": "https://www.googleapis.com/auth/gmail.readonly",
   "message.get": "https://www.googleapis.com/auth/gmail.readonly",
   "labels.list": "https://www.googleapis.com/auth/gmail.readonly",
   "draft.list": "https://www.googleapis.com/auth/gmail.readonly",
   "draft.get": "https://www.googleapis.com/auth/gmail.readonly",
 
-  // Modify (labels, organization)
   "label.create": "https://www.googleapis.com/auth/gmail.modify",
   "message.move": "https://www.googleapis.com/auth/gmail.modify",
   "message.removeInbox": "https://www.googleapis.com/auth/gmail.modify",
@@ -25,38 +20,58 @@ const GMAIL_SCOPE_MAP = Object.freeze({
   "message.moveToReview": "https://www.googleapis.com/auth/gmail.modify",
   "message.moveToDeletionCandidate": "https://www.googleapis.com/auth/gmail.modify",
 
-  // Drafts
   "draft.create": "https://www.googleapis.com/auth/gmail.compose",
   "draft.replace": "https://www.googleapis.com/auth/gmail.compose",
   "draft.delete": "https://www.googleapis.com/auth/gmail.compose",
 
-  // Send
   "message.send": "https://www.googleapis.com/auth/gmail.send",
   "message.reply": "https://www.googleapis.com/auth/gmail.send",
   "message.forward": "https://www.googleapis.com/auth/gmail.send",
-
-  // Delete/trash
   "message.trash": "https://www.googleapis.com/auth/gmail.modify",
   "message.deletePermanent": "https://www.googleapis.com/auth/gmail.modify",
 });
 
-/**
- * Check whether the provider supports the given action based on granted scopes.
- *
- * @param {string} action - canonical action ID
- * @param {string} provider - "gmail" | "microsoft-graph" | "mock"
- * @param {string[]} grantedScopes - list of granted OAuth scopes
- * @returns {{ ok: boolean, requiredScope?: string, error?: object }}
- */
+const GRAPH_SCOPE_MAP = Object.freeze({
+  "message.search": "https://graph.microsoft.com/Mail.Read",
+  "message.get": "https://graph.microsoft.com/Mail.Read",
+  "labels.list": "https://graph.microsoft.com/Mail.Read",
+  "draft.list": "https://graph.microsoft.com/Mail.Read",
+  "draft.get": "https://graph.microsoft.com/Mail.Read",
+
+  "label.create": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.move": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.removeInbox": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.markRead": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.markUnread": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.star": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.unstar": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.archive": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.moveToReview": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.moveToDeletionCandidate": "https://graph.microsoft.com/Mail.ReadWrite",
+
+  "draft.create": "https://graph.microsoft.com/Mail.ReadWrite",
+  "draft.replace": "https://graph.microsoft.com/Mail.ReadWrite",
+  "draft.delete": "https://graph.microsoft.com/Mail.ReadWrite",
+
+  "message.send": "https://graph.microsoft.com/Mail.Send",
+  "message.reply": "https://graph.microsoft.com/Mail.Send",
+  "message.forward": "https://graph.microsoft.com/Mail.Send",
+  "message.trash": "https://graph.microsoft.com/Mail.ReadWrite",
+  "message.deletePermanent": "https://graph.microsoft.com/Mail.ReadWrite",
+});
+
 export function checkProviderScope(action, provider, grantedScopes = []) {
-  // Mock provider supports everything.
   if (provider === "mock") {
     return { ok: true };
   }
 
-  const requiredScope = GMAIL_SCOPE_MAP[action];
+  const scopeMap = provider === "microsoft-graph" ? GRAPH_SCOPE_MAP : GMAIL_SCOPE_MAP;
+  return checkScopeAgainstMap(action, scopeMap, grantedScopes);
+}
+
+function checkScopeAgainstMap(action, scopeMap, grantedScopes) {
+  const requiredScope = scopeMap[action];
   if (!requiredScope) {
-    // Action not in scope map — allow by default for now.
     return { ok: true };
   }
 
@@ -64,15 +79,22 @@ export function checkProviderScope(action, provider, grantedScopes = []) {
     return { ok: true, requiredScope };
   }
 
-  // Check if any broader scope covers it.
-  // gmail.modify covers gmail.readonly actions.
-  if (requiredScope === "https://www.googleapis.com/auth/gmail.readonly") {
-    if (grantedScopes.includes("https://www.googleapis.com/auth/gmail.modify")) {
-      return { ok: true, requiredScope };
+  // Gmail: broader scopes cover narrower.
+  if (scopeMap === GMAIL_SCOPE_MAP) {
+    if (requiredScope === "https://www.googleapis.com/auth/gmail.readonly") {
+      if (grantedScopes.includes("https://www.googleapis.com/auth/gmail.modify") ||
+          grantedScopes.includes("https://mail.google.com/")) {
+        return { ok: true, requiredScope };
+      }
     }
-    // https://mail.google.com/ covers everything.
-    if (grantedScopes.includes("https://mail.google.com/")) {
-      return { ok: true, requiredScope };
+  }
+
+  // Graph: Mail.ReadWrite covers Mail.Read.
+  if (scopeMap === GRAPH_SCOPE_MAP) {
+    if (requiredScope === "https://graph.microsoft.com/Mail.Read") {
+      if (grantedScopes.includes("https://graph.microsoft.com/Mail.ReadWrite")) {
+        return { ok: true, requiredScope };
+      }
     }
   }
 
