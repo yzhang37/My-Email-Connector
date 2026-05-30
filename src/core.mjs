@@ -174,7 +174,10 @@ export function createConnector(options = {}) {
         assertWriteAllowed("message.get", config.policy, account.permissions);
       }
 
-      return provider.getMessage({ id: input.id });
+      const getWarnings = buildWarnings(account);
+      const result = await provider.getMessage({ id: input.id });
+      if (getWarnings.length) result._warnings = getWarnings;
+      return result;
     },
 
     // ── Labels / Folders ────────────────────────────────────────────────

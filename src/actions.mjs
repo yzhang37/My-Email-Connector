@@ -166,6 +166,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
           confirmed: true,
           outcome: "success",
         });
+        if (warnings.length) result._warnings = warnings;
         return result;
       } catch (error) {
         const safe = toSafeError(error);
