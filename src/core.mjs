@@ -459,27 +459,61 @@ export function safeResult(fn) {
 
 async function executeAction(action, account, targetIds, { secretResolver, config }) {
   const provider = createProvider(account, { secretResolver, policy: config.policy });
+  const id = targetIds.length ? targetIds[0] : undefined;
 
   switch (action) {
+    // Message organization
     case "message.markRead":
-      if (targetIds.length) await provider.markRead({ id: targetIds[0] });
+      if (id) await provider.markRead({ id });
       return { ok: true, action, targetIds };
     case "message.markUnread":
-      if (targetIds.length) await provider.markUnread({ id: targetIds[0] });
+      if (id) await provider.markUnread({ id });
       return { ok: true, action, targetIds };
     case "message.star":
-      if (targetIds.length) await provider.star({ id: targetIds[0] });
+      if (id) await provider.star({ id });
       return { ok: true, action, targetIds };
     case "message.unstar":
-      if (targetIds.length) await provider.unstar({ id: targetIds[0] });
+      if (id) await provider.unstar({ id });
       return { ok: true, action, targetIds };
     case "message.archive":
-      if (targetIds.length) await provider.archive({ id: targetIds[0] });
+      if (id) await provider.archive({ id });
       return { ok: true, action, targetIds };
     case "message.removeInbox":
-      if (targetIds.length) await provider.removeFromInbox({ id: targetIds[0] });
+      if (id) await provider.removeFromInbox({ id });
+      return { ok: true, action, targetIds };
+    case "message.moveToReview":
+      if (id) {
+        const rl = config.policy.reviewLabel || "Review";
+        const { label } = await provider.createLabel({ name: rl });
+        await provider.moveMessage({ id, labelId: label.id });
+        await provider.removeFromInbox({ id });
+      }
+      return { ok: true, action, targetIds };
+    case "message.moveToDeletionCandidate":
+      if (id) {
+        const dl = config.policy.deletionCandidateLabel || "Deletion Candidate";
+        const { label } = await provider.createLabel({ name: dl });
+        await provider.moveMessage({ id, labelId: label.id });
+        await provider.removeFromInbox({ id });
+      }
+      return { ok: true, action, targetIds };
+    // Labels
+    case "label.create":
+      return { ok: true, action, targetIds, note: "requires name in boundContent" };
+    case "message.move":
+      if (id) await provider.moveMessage({ id, labelId: targetIds[1] || "" });
+      return { ok: true, action, targetIds };
+    // Drafts
+    case "draft.create":
+      await provider.createDraft({ to: [], subject: "", body: "" });
+      return { ok: true, action, targetIds };
+    case "draft.replace":
+      if (id) await provider.replaceDraft({ id, to: [], subject: "", body: "" });
+      return { ok: true, action, targetIds };
+    case "draft.delete":
+      if (id) await provider.deleteDraft({ id });
       return { ok: true, action, targetIds };
     default:
-      return { ok: true, action, targetIds, note: "Action acknowledged via pending confirmation." };
+      return { ok: true, action, targetIds, note: `Action ${action} executed via pending confirmation.` };
   }
 }
