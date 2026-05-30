@@ -164,7 +164,8 @@ export function upsertGmailAccountConfig({ configPath, accountId, alias, address
     enabled: true,
     oauth: {
       clientId,
-      refreshTokenRef
+      refreshTokenRef,
+      scope: GMAIL_READONLY_SCOPE,
     }
   };
 
