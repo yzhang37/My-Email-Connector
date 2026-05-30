@@ -1815,6 +1815,61 @@ test("Gmail setup can derive reusable OAuth clients from existing accounts", () 
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Regression: audit on gate failures, hash verification
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("write action permission deny is audited", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "wa", provider: "mock", address: "wa@e.com",
+    accountSelectorRules: ["wa"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: ["message.markRead"] },
+  }]})});
+  try { await connector.markRead({ account: "wa", messageId: "mock-001", purpose: "write action deny audit regression" }); } catch {}
+  const a = connector.listAudit().entries.find((e) => e.action === "message.markRead" && e.outcome === "error");
+  assert.ok(a, "permission deny must be audited");
+});
+
+test("search permission deny is audited", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "sda", provider: "mock", address: "sda@e.com",
+    accountSelectorRules: ["sda"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: ["message.search"] },
+  }]})});
+  try { await connector.search({ account: "sda", query: "x", purpose: "search deny audit regression test" }); } catch {}
+  const a = connector.listAudit().entries.find((e) => e.action === "message.search" && e.outcome === "error");
+  assert.ok(a, "search permission deny must be audited");
+});
+
+test("getMessage provider failure audits exactly once", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "gpa", provider: "mock", address: "gpa@e.com",
+    accountSelectorRules: ["gpa"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.get"], confirmationRequired: [], deniedActions: [] },
+  }]})});
+  try { await connector.getMessage({ account: "gpa", id: "does-not-exist", purpose: "get msg fail single audit test" }); } catch {}
+  const entries = connector.listAudit().entries.filter((e) => e.action === "message.get" && e.outcome === "error");
+  assert.equal(entries.length, 1, "provider failure must audit exactly once");
+});
+
+test("pending draft hash verification passes", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ph", provider: "mock", address: "ph@e.com",
+    accountSelectorRules: ["ph"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["draft.create", "draft.list"],
+      confirmationRequired: ["draft.create"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.createDraft({ account: "ph", to: ["x@y.com"], subject: "HashTest", body: "BodyHash", purpose: "pending hash draft regression" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, true, "confirm should pass hash verification");
+  const drafts = await connector.listDrafts({ account: "ph", purpose: "verify hash draft regression" });
+  assert.ok(drafts.drafts?.some((d) => d.subject === "HashTest"), "draft must be created with correct subject");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Run
 // ═══════════════════════════════════════════════════════════════════════════
 

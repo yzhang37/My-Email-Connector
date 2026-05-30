@@ -483,7 +483,7 @@ export function createConnector(options = {}) {
       // Verify bound content hasn't been tampered with
       const expectedHash = createHash("sha256")
         .update(JSON.stringify({ accountId: entry.accountId, action, targetIds, ...Object.fromEntries(
-          Object.entries(entry.boundContent).filter(([k]) => k !== "_contentHash")
+          Object.entries(entry.boundContent).filter(([k]) => !k.startsWith("_"))
         )}))
         .digest("hex");
       if (entry.boundContent._contentHash && expectedHash !== entry.boundContent._contentHash) {

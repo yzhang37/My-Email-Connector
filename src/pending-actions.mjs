@@ -37,7 +37,13 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
     .update(JSON.stringify({ accountId, action, targetIds, ...boundContent }))
     .digest("hex");
 
-  const sealedContent = Object.freeze({ ...boundContent, _contentHash: contentHash });
+  // Add per-field hashes for sensitive content
+  const sealed = { ...boundContent, _contentHash: contentHash };
+  if (boundContent.subject != null) sealed._subjectHash = createHash("sha256").update(String(boundContent.subject)).digest("hex");
+  if (boundContent.body != null) sealed._bodyHash = createHash("sha256").update(String(boundContent.body)).digest("hex");
+  if (boundContent.to != null) sealed._toHash = createHash("sha256").update(JSON.stringify(boundContent.to)).digest("hex");
+
+  const sealedContent = Object.freeze(sealed);
 
   /** @type {PendingAction} */
   const entry = Object.freeze({

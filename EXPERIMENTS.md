@@ -228,3 +228,46 @@ Result:
 - `actionWrapper.run()` now records an error audit entry for non-confirmation
   policy gate failures such as `PERMISSION_DENIED`.
 - The targeted test passed: `1 tests passed`.
+
+## 2026-05-30 - Permissions Management Drift Review
+
+Context:
+
+- User asked whether the current code has drifted from the previously discussed
+  final permissions-management design.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and
+  `Per-Account Permissions Plan.md`.
+- Inspected current implementation files for permissions, policy, actions,
+  core dispatch, pending actions, emergency stop, secure-store access, CLI,
+  MCP surface, providers, examples, README, and tests.
+- Ran targeted offline test commands:
+  `node test/run-tests.mjs --grep "write action permission deny is audited|pending draft create hashes subject and body|getMessage provider failure audits exactly once"`
+  and
+  `node test/run-tests.mjs --grep "permission deny audits failure in actionWrapper"`.
+
+Observation path and harness side effects:
+
+- Source inspection included uncommitted changes in `src/core.mjs`,
+  `src/pending-actions.mjs`, and `test/run-tests.mjs` made before this review.
+- The targeted test commands were offline/mock-only and did not access Gmail,
+  Microsoft Graph, live OAuth, Keychain secret values, or live mailbox state.
+- The first targeted grep returned `0 tests passed`, showing the newly appended
+  regression tests are currently placed after the runner loop and do not run.
+- The existing earlier permission-deny audit test still ran and passed with
+  `1 tests passed`.
+
+Result:
+
+- Major drift remains against `Per-Account Permissions Plan.md`: missing
+  account permissions still fall back to legacy behavior; global permissions
+  are not forced into secure store; `promote-to-secure-store` is not
+  implemented; local permission warnings are incomplete; pending action storage
+  still contains raw draft content; provider scope checking depends on static
+  config scopes and is skipped when `oauth.scope` is absent.
+- `Per-Account Permissions Plan.md` itself also conflicts with the product
+  boundary in `PLAN.md` by proposing future send/trash tools and rejecting a
+  hard forbidden layer, while the accepted product boundary says
+  send/delete/trash/raw remain permanently forbidden.
