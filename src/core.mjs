@@ -399,6 +399,20 @@ export function createConnector(options = {}) {
         }
       }
 
+      // Provider scope check
+      const scopes = account.oauth?.scope ? account.oauth.scope.split(/\s+/) : undefined;
+      if (scopes && account.provider) {
+        const { checkProviderScope } = await import("./scope-check.mjs");
+        const scopeCheck = checkProviderScope(entry.action, account.provider, scopes);
+        if (!scopeCheck.ok) {
+          return {
+            ok: false,
+            errorCode: "PROVIDER_SCOPE_MISSING",
+            message: scopeCheck.error.message,
+          };
+        }
+      }
+
       // Execute the original action
       const { action, targetIds } = entry;
       try {
