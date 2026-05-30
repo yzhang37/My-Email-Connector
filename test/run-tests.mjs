@@ -1069,6 +1069,105 @@ test("global permissionsRef broken blocks all actions", async () => {
   );
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Pending confirmation end-to-end
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("pending confirmation creates and confirms end-to-end", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "pc",
+        provider: "mock",
+        address: "pc@example.com",
+        accountSelectorRules: ["pc"],
+        mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["message.star"],
+          confirmationRequired: ["message.star"],
+          deniedActions: [] },
+      }],
+    }),
+  });
+
+  // Step 1: star should require confirmation
+  let pendingId;
+  await assert.rejects(
+    () => connector.star({ account: "pc", messageId: "mock-001", purpose: "pending confirm test for coverage" }),
+    (e) => {
+      pendingId = e.safeDetails?.pendingActionId;
+      return e.code === "CONFIRMATION_REQUIRED" && !!pendingId;
+    },
+  );
+
+  // Step 2: confirm should succeed
+  const r = await connector.confirmAndExecute(pendingId);
+  assert.equal(r.ok, true);
+  assert.equal(r.result.action, "message.star");
+
+  // Step 3: re-confirm should fail (single-use)
+  const r2 = await connector.confirmAndExecute(pendingId);
+  assert.equal(r2.ok, false);
+  assert.equal(r2.errorCode, "PENDING_ACTION_NOT_FOUND");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Local file permission warning
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("local file permissions emit INSECURE_LOCAL_PERMISSION_STORE warning", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "lw",
+        provider: "mock",
+        address: "lw@example.com",
+        accountSelectorRules: ["lw"],
+        mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["message.markRead"],
+          confirmationRequired: [], deniedActions: [] },
+      }],
+    }),
+  });
+
+  const r = await connector.markRead({ account: "lw", messageId: "mock-001", purpose: "warning test local file perms" });
+  assert.ok(r.warnings, "should have warnings");
+  const warning = r.warnings.find((w) => w.code === "INSECURE_LOCAL_PERMISSION_STORE");
+  assert.ok(warning, "should have INSECURE_LOCAL_PERMISSION_STORE warning");
+  assert.equal(warning.severity, "high");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Provider scope check integrated
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("scope check blocks action when OAuth scope insufficient", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "sc",
+        provider: "gmail",
+        oauth: { scope: "https://www.googleapis.com/auth/gmail.readonly" },
+        address: "sc@example.com",
+        accountSelectorRules: ["sc"],
+        mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["message.markRead"],
+          confirmationRequired: [], deniedActions: [] },
+      }],
+    }),
+  });
+
+  await assert.rejects(
+    () => connector.markRead({ account: "sc", messageId: "mock-001", purpose: "scope check test" }),
+    (e) => e.code === "PROVIDER_SCOPE_MISSING",
+  );
+});
+
 test("MCP tools include emergency stop tools", async () => {
   const connector = mockConnector();
   const resp = await handleRequest(
