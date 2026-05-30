@@ -6,6 +6,7 @@ import {
   requirePurpose,
   ACTIONS,
   assertWriteAllowed,
+  isDryRun,
 } from "./policy.mjs";
 import { createProvider } from "./providers/index.mjs";
 import { SecretResolver, publicSecretRef } from "./secrets.mjs";
@@ -448,6 +449,7 @@ export function createConnector(options = {}) {
       }
 
       const { entry } = result;
+      const { action, targetIds } = entry;
 
       // Re-run full gate: account resolver (direct accountId lookup)
       let account = config.accounts.find((a) => a.accountId === entry.accountId);
@@ -498,8 +500,21 @@ export function createConnector(options = {}) {
         }
       }
 
+      // Dry-run: audit and skip execution
+      if (isDryRun(config.policy)) {
+        sharedAuditor().record({
+          action,
+          account: account.address,
+          purpose: entry.purpose,
+          targetIds,
+          dryRun: true,
+          confirmed: true,
+          outcome: "dry-run-skipped",
+        });
+        return { ok: true, dryRun: true, message: "Action confirmed but skipped due to dry-run policy." };
+      }
+
       // Execute the original action
-      const { action, targetIds } = entry;
       try {
         const provEntry = providerFor(entry.accountId);
         const execResult = await executeAction(action, account, targetIds, provEntry.provider, entry.boundContent, config);

@@ -1499,6 +1499,35 @@ test("pending confirm: re-confirm fails with PENDING_ACTION_NOT_FOUND", async ()
   assert.equal(r2.errorCode, "PENDING_ACTION_NOT_FOUND");
 });
 
+test("pending confirm respects dry-run and skips execution", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      policy: { dryRun: true },
+      accounts: [{
+        accountId: "dr", provider: "mock", address: "dr@e.com",
+        accountSelectorRules: ["dr"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["label.create", "labels.list"],
+          confirmationRequired: ["label.create"], deniedActions: [] },
+      }],
+    }),
+  });
+
+  let pid;
+  await assert.rejects(
+    () => connector.createLabel({ account: "dr", name: "DryMustNotExist", purpose: "pending dry-run label create test" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.dryRun, true, "confirm should be dry-run");
+
+  // Label must NOT exist
+  const labels = await connector.listLabels({ account: "dr", purpose: "verify dry-run pending label test" });
+  assert.ok(!labels.labels?.some((l) => l.name === "DryMustNotExist"), "label must not exist in dry-run");
+});
+
 test("MCP lists all expected tools", async () => {
   const response = await handleRequest({
     jsonrpc: "2.0",
