@@ -6,6 +6,7 @@ import {
   explainPermissionDenial,
   explainConfirmationRequired,
 } from "./permissions.mjs";
+import { createPendingAction } from "./pending-actions.mjs";
 
 // ── Action registry ────────────────────────────────────────────────────────
 
@@ -182,11 +183,25 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
     }
 
     if (result.decision === "CONFIRM") {
+      // Create a pending action for two-phase confirmation.
+      // We need accountId and targetIds from the calling context.
+      // For now, create a minimal pending action.
+      const pending = createPendingAction({
+        accountId: "",
+        action,
+        purpose: "",
+      });
       throw new ConnectorError(
-        `Action "${action}" requires confirmation.`,
+        `Action "${action}" requires confirmation. Use email_pending_action_confirm.`,
         {
           code: "CONFIRMATION_REQUIRED",
-          safeDetails: { action },
+          safeDetails: {
+            action,
+            decisionSources: result.decisionSources,
+            pendingActionId: pending.pendingActionId,
+            expiresAt: pending.expiresAt,
+            plan: pending.plan,
+          },
         },
       );
     }

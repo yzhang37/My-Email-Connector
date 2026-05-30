@@ -11,6 +11,7 @@ import { SecretResolver, publicSecretRef } from "./secrets.mjs";
 import { actionWrapper } from "./actions.mjs";
 import { sharedAuditor } from "./audit.mjs";
 import { assertNotEmergencyStopped, emergencyStopStatus, enableEmergencyStop, disableEmergencyStop } from "./emergency-stop.mjs";
+import { confirmPendingAction } from "./pending-actions.mjs";
 
 export function createConnector(options = {}) {
   const config = options.config || loadConfig(options.configPath);
@@ -275,6 +276,13 @@ export function createConnector(options = {}) {
 
     disableEmergencyStop() {
       return disableEmergencyStop();
+    },
+
+    // ── Pending action confirmation ────────────────────────────────────
+
+    confirmPendingAction(pendingActionId) {
+      guard("email_pending_action_confirm");
+      return confirmPendingAction(pendingActionId);
     },
   };
 }

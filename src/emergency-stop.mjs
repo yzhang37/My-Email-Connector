@@ -45,7 +45,7 @@ function writeState(state) {
  * Only email_connector_status and email_emergency_stop_enable bypass this.
  */
 export function assertNotEmergencyStopped(callingTool) {
-  const bypassTools = ["email_connector_status", "email_emergency_stop_enable"];
+  const bypassTools = ["email_connector_status", "email_emergency_stop_enable", "email_pending_action_confirm"];
   if (bypassTools.includes(callingTool)) {
     return;
   }

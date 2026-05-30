@@ -117,6 +117,10 @@ async function callTool(connector, params) {
       toolResult(connector.enableEmergencyStop({ reason: args.reason })),
     email_connector_status: () =>
       toolResult(connector.connectorStatus()),
+
+    // Pending action confirmation
+    email_pending_action_confirm: () =>
+      toolResult(connector.confirmPendingAction(args.pendingActionId)),
   };
 
   if (routes[name]) {
@@ -426,6 +430,21 @@ function draftToolDescriptors() {
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
+    },
+    {
+      name: "email_pending_action_confirm",
+      title: "Confirm a pending action",
+      description: "Confirm execution of a previously requested action that requires two-phase confirmation. Single-use, expires after 5 minutes.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["pendingActionId"],
+        properties: { pendingActionId: { type: "string" } },
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
     },
   ];
 }
