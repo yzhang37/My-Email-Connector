@@ -144,12 +144,26 @@ export function createConnector(options = {}) {
       const results = [];
 
       for (const account of accounts) {
-        const provider = createProvider(account, { secretResolver, policy: config.policy });
-        const messages = await provider.search({
-          query: input.query || "",
-          maxResults,
-        });
-        results.push(...messages);
+        try {
+          const provider = createProvider(account, { secretResolver, policy: config.policy });
+          const messages = await provider.search({
+            query: input.query || "",
+            maxResults,
+          });
+          results.push(...messages);
+        } catch (error) {
+          sharedAuditor().record({
+            action: "message.search",
+            account: account.address,
+            purpose: input.purpose,
+            targetIds: [],
+            dryRun: false,
+            confirmed: true,
+            outcome: "error",
+            error: toSafeError(error),
+          });
+          throw error;
+        }
       }
 
       results.sort((a, b) =>
@@ -218,19 +232,32 @@ export function createConnector(options = {}) {
       }
 
       const getWarnings = buildWarnings(account);
-      const result = await provider.getMessage({ id: input.id });
-      if (getWarnings.length) result._warnings = getWarnings;
-
-      // Audit
-      sharedAuditor().record({
-        action: "message.get",
-        account: account.address,
-        purpose: input.purpose,
-        targetIds: [input.id],
-        dryRun: false,
-        confirmed: true,
-        outcome: "success",
-      });
+      let result;
+      try {
+        result = await provider.getMessage({ id: input.id });
+        if (getWarnings.length) result._warnings = getWarnings;
+        sharedAuditor().record({
+          action: "message.get",
+          account: account.address,
+          purpose: input.purpose,
+          targetIds: [input.id],
+          dryRun: false,
+          confirmed: true,
+          outcome: "success",
+        });
+      } catch (error) {
+        sharedAuditor().record({
+          action: "message.get",
+          account: account.address,
+          purpose: input.purpose,
+          targetIds: [input.id],
+          dryRun: false,
+          confirmed: true,
+          outcome: "error",
+          error: toSafeError(error),
+        });
+        throw error;
+      }
 
       return result;
     },
