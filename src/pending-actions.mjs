@@ -24,7 +24,7 @@ const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 minutes
 /**
  * Create a pending action record. Returns the pendingActionId.
  */
-export function createPendingAction({ accountId, action, targetIds = [], purpose, boundContent = {} }) {
+export function createPendingAction({ accountId, action, targetIds = [], purpose, boundContent = {}, executionPayload = {} }) {
   // Clean up expired pending actions
   cleanExpired();
 
@@ -32,18 +32,19 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
   const expiresAt = new Date(now.getTime() + DEFAULT_TTL_MS);
   const id = generateId({ accountId, action, targetIds, createdAt: now.toISOString() });
 
-  // Add content hash to prevent tampering
+  // Hash the bound content for tamper detection (safe metadata only, no raw secrets)
   const contentHash = createHash("sha256")
     .update(JSON.stringify({ accountId, action, targetIds, ...boundContent }))
     .digest("hex");
 
-  // Add per-field hashes for sensitive content
+  // Per-field hashes from execution payload (integrity binding, not encryption)
   const sealed = { ...boundContent, _contentHash: contentHash };
-  if (boundContent.subject != null) sealed._subjectHash = createHash("sha256").update(String(boundContent.subject)).digest("hex");
-  if (boundContent.body != null) sealed._bodyHash = createHash("sha256").update(String(boundContent.body)).digest("hex");
-  if (boundContent.to != null) sealed._toHash = createHash("sha256").update(JSON.stringify(boundContent.to)).digest("hex");
+  if (executionPayload.subject != null) sealed._subjectHash = createHash("sha256").update(String(executionPayload.subject)).digest("hex");
+  if (executionPayload.body != null) sealed._bodyHash = createHash("sha256").update(String(executionPayload.body)).digest("hex");
+  if (executionPayload.to != null) sealed._toHash = createHash("sha256").update(JSON.stringify(executionPayload.to)).digest("hex");
 
   const sealedContent = Object.freeze(sealed);
+  const execPayload = Object.freeze({ ...executionPayload });
 
   /** @type {PendingAction} */
   const entry = Object.freeze({
@@ -52,6 +53,7 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
     action,
     targetIds: Object.freeze([...targetIds]),
     boundContent: sealedContent,
+    executionPayload: execPayload,
     createdAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
     purpose: purpose || "",

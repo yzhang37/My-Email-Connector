@@ -556,7 +556,9 @@ export function createConnector(options = {}) {
       // Execute the original action
       try {
         const provEntry = providerFor(entry.accountId);
-        const execResult = await executeAction(action, account, targetIds, provEntry.provider, entry.boundContent, config);
+        // Merge executionPayload (raw content) with boundContent (safe metadata like name, labelId)
+        const mergedPayload = { ...entry.boundContent, ...(entry.executionPayload || {}) };
+        const execResult = await executeAction(action, account, targetIds, provEntry.provider, mergedPayload, config);
 
         // Audit
         sharedAuditor().record({
@@ -633,7 +635,7 @@ export function safeResult(fn) {
 
 // ── Pending action execution helper ───────────────────────────────────
 
-async function executeAction(action, account, targetIds, provider, boundContent = {}, config) {
+async function executeAction(action, account, targetIds, provider, payload = {}, config) {
   const id = targetIds.length ? targetIds[0] : undefined;
 
   switch (action) {
@@ -674,17 +676,17 @@ async function executeAction(action, account, targetIds, provider, boundContent 
       return { ok: true, action, targetIds };
     // Labels
     case "label.create":
-      await provider.createLabel({ name: boundContent.name || "Untitled" });
+      await provider.createLabel({ name: payload.name || "Untitled" });
       return { ok: true, action, targetIds };
     case "message.move":
-      if (id) await provider.moveMessage({ id, labelId: boundContent.labelId || targetIds[1] || "" });
+      if (id) await provider.moveMessage({ id, labelId: payload.labelId || targetIds[1] || "" });
       return { ok: true, action, targetIds };
     // Drafts
     case "draft.create":
-      await provider.createDraft({ to: boundContent.to || [], subject: boundContent.subject || "", body: boundContent.body || "" });
+      await provider.createDraft({ to: payload.to || [], subject: payload.subject || "", body: payload.body || "" });
       return { ok: true, action, targetIds };
     case "draft.replace":
-      if (id) await provider.replaceDraft({ id, to: boundContent.to || [], subject: boundContent.subject || "", body: boundContent.body || "" });
+      if (id) await provider.replaceDraft({ id, to: payload.to || [], subject: payload.subject || "", body: payload.body || "" });
       return { ok: true, action, targetIds };
     case "draft.delete":
       if (id) await provider.deleteDraft({ id });

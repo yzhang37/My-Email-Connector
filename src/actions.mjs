@@ -37,12 +37,18 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
         assertWriteAllowed(action, policy, accountPermissions);
       } catch (e) {
         if (e.code === "CONFIRMATION_REQUIRED") {
+          const exec = {};
+          const safe = { ...pendingParams };
+          for (const k of ["to", "subject", "body", "id"]) {
+            if (safe[k] != null) { exec[k] = safe[k]; delete safe[k]; }
+          }
           const pending = createPendingAction({
             accountId: accountId || accountAddress,
             action,
             targetIds,
             purpose,
-            boundContent: { ...pendingParams, targetIds },
+            boundContent: { ...safe, targetIds },
+            executionPayload: { ...exec },
           });
           throw new ConnectorError(
             `Action "${action}" requires confirmation. Use email_pending_action_confirm.`,
