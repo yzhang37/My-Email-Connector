@@ -12,7 +12,7 @@ import {
 
 // Wrap every connector write action with policy gate + audit + dry-run.
 // Read actions also pass through for audit but skip allowlist/confirmation.
-export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, confirmed = false, provider, grantedScopes }) {
+export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, confirmed = false, provider, grantedScopes, pendingParams = {} }) {
   const auditor = sharedAuditor();
 
   // Build warnings if permissions come from insecure source
@@ -42,7 +42,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
             action,
             targetIds,
             purpose,
-            boundContent: { targetIds },
+            boundContent: { ...pendingParams, targetIds },
           });
           throw new ConnectorError(
             `Action "${action}" requires confirmation. Use email_pending_action_confirm.`,
