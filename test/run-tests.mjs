@@ -1365,6 +1365,140 @@ test("MCP initialize advertises tool capability", async () => {
   assert.deepEqual(response.result.capabilities, { tools: {} });
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Pending confirmation: audit, bound content, multi-action
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("pending confirm audits execution", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "pa", provider: "mock", address: "pa@e.com",
+        accountSelectorRules: ["pa"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["message.star"],
+          confirmationRequired: ["message.star"], deniedActions: [] },
+      }],
+    }),
+  });
+  disableEmergencyStop();
+
+  let pid;
+  await assert.rejects(
+    () => connector.star({ account: "pa", messageId: "mock-001", purpose: "audit pending confirm star test" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  await connector.confirmAndExecute(pid);
+  const audit = connector.listAudit();
+  const confirmEntry = audit.entries.find((e) => e.action === "message.star" && e.confirmed === true);
+  assert.ok(confirmEntry, "should have audit entry for confirmed action");
+  assert.equal(confirmEntry.outcome, "success");
+});
+
+test("pending confirm: label.create passes name through bound content", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "pl", provider: "mock", address: "pl@e.com",
+        accountSelectorRules: ["pl"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["label.create", "labels.list"],
+          confirmationRequired: ["label.create"], deniedActions: [] },
+      }],
+    }),
+  });
+
+  let pid;
+  await assert.rejects(
+    () => connector.createLabel({ account: "pl", name: "BoundTest", purpose: "pending bound content label test" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  await connector.confirmAndExecute(pid);
+  const labels = await connector.listLabels({ account: "pl", purpose: "verify bound content label test" });
+  assert.ok(labels.labels?.some((l) => l.name === "BoundTest"), "label with bound content name should exist");
+});
+
+test("pending confirm: draft.create passes params through bound content", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "pd", provider: "mock", address: "pd@e.com",
+        accountSelectorRules: ["pd"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["draft.create", "draft.list"],
+          confirmationRequired: ["draft.create"], deniedActions: [] },
+      }],
+    }),
+  });
+
+  let pid;
+  await assert.rejects(
+    () => connector.createDraft({ account: "pd", to: ["x@y.com"], subject: "PendingDraft", body: "Body", purpose: "pending bound content draft test" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  await connector.confirmAndExecute(pid);
+  const drafts = await connector.listDrafts({ account: "pd", purpose: "verify bound content draft test" });
+  assert.ok(drafts.drafts?.some((d) => d.subject === "PendingDraft"), "draft with bound content subject should exist");
+});
+
+test("pending confirm: archive executes via confirmAndExecute", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "ar", provider: "mock", address: "ar@e.com",
+        accountSelectorRules: ["ar"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["message.archive"],
+          confirmationRequired: ["message.archive"], deniedActions: [] },
+      }],
+    }),
+  });
+
+  let pid;
+  await assert.rejects(
+    () => connector.archive({ account: "ar", messageId: "mock-001", purpose: "pending confirm archive test" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, true);
+  assert.equal(r.result.action, "message.archive");
+});
+
+test("pending confirm: re-confirm fails with PENDING_ACTION_NOT_FOUND", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "rc", provider: "mock", address: "rc@e.com",
+        accountSelectorRules: ["rc"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["message.star"],
+          confirmationRequired: ["message.star"], deniedActions: [] },
+      }],
+    }),
+  });
+
+  let pid;
+  await assert.rejects(
+    () => connector.star({ account: "rc", messageId: "mock-001", purpose: "reconfirm pending star test" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  const r1 = await connector.confirmAndExecute(pid);
+  assert.equal(r1.ok, true);
+  const r2 = await connector.confirmAndExecute(pid);
+  assert.equal(r2.ok, false);
+  assert.equal(r2.errorCode, "PENDING_ACTION_NOT_FOUND");
+});
+
 test("MCP lists all expected tools", async () => {
   const response = await handleRequest({
     jsonrpc: "2.0",
