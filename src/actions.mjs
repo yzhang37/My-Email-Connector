@@ -13,6 +13,16 @@ import {
 export function actionWrapper({ action, accountAddress, purpose, policy, accountPermissions }) {
   const auditor = sharedAuditor();
 
+  // Build warnings if permissions come from insecure source
+  const warnings = [];
+  if (accountPermissions && accountPermissions._source === "localFile") {
+    warnings.push({
+      code: "INSECURE_LOCAL_PERMISSION_STORE",
+      severity: "high",
+      message: "Permissions are loaded from a local config file. This is not a secure permission boundary because an Agent with file access may modify it. Use permissions promote-to-secure-store to migrate.",
+    });
+  }
+
   return {
     async run(idsOrNull, fn) {
       const targetIds = normalizeIds(idsOrNull);
@@ -47,6 +57,7 @@ export function actionWrapper({ action, accountAddress, purpose, policy, account
           dryRun: true,
           auditId: trailIndex(),
           result: { dryRun: true, action, targetIds },
+          warnings: warnings.length ? warnings : undefined,
         };
       }
 
@@ -62,7 +73,7 @@ export function actionWrapper({ action, accountAddress, purpose, policy, account
           confirmed: true,
           outcome: "success",
         });
-        return { ok: true, result };
+        return { ok: true, result, warnings: warnings.length ? warnings : undefined };
       } catch (error) {
         const safe = toSafeError(error);
         auditor.record({

@@ -75,6 +75,14 @@ export function createConnector(options = {}) {
       const accounts = input.all === true
         ? config.accounts.filter((account) => account.enabled)
         : [getAccount(config, input.account)];
+
+      // Permission gate for read actions
+      for (const acct of accounts) {
+        if (acct.permissions) {
+          assertWriteAllowed("message.search", config.policy, acct.permissions);
+        }
+      }
+
       const results = [];
 
       for (const account of accounts) {
@@ -100,6 +108,12 @@ export function createConnector(options = {}) {
       guard("email_get_message");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
+
+      // Permission gate for read actions
+      if (account.permissions) {
+        assertWriteAllowed("message.get", config.policy, account.permissions);
+      }
+
       return provider.getMessage({ id: input.id });
     },
 

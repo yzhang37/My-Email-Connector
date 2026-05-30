@@ -139,6 +139,7 @@ function normalizeAccount(account, accountIds, baseDir) {
     // Inline permissions from local config.
     permissions = normalizePermissions(account.permissions);
     if (permissions) {
+      permissions = Object.freeze({ ...permissions, _source: "localFile" });
       permissionsSource = "localFile";
     }
   }
