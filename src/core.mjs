@@ -139,6 +139,20 @@ export function createConnector(options = {}) {
       results.sort((a, b) =>
         String(b.receivedAt || "").localeCompare(String(a.receivedAt || "")),
       );
+
+      // Audit
+      for (const acct of accounts) {
+        sharedAuditor().record({
+          action: "message.search",
+          account: acct.address,
+          purpose: input.purpose,
+          targetIds: [],
+          dryRun: false,
+          confirmed: true,
+          outcome: "success",
+        });
+      }
+
       return {
         query: input.query || "",
         count: Math.min(results.length, maxResults),
@@ -177,6 +191,18 @@ export function createConnector(options = {}) {
       const getWarnings = buildWarnings(account);
       const result = await provider.getMessage({ id: input.id });
       if (getWarnings.length) result._warnings = getWarnings;
+
+      // Audit
+      sharedAuditor().record({
+        action: "message.get",
+        account: account.address,
+        purpose: input.purpose,
+        targetIds: [input.id],
+        dryRun: false,
+        confirmed: true,
+        outcome: "success",
+      });
+
       return result;
     },
 
