@@ -121,6 +121,20 @@ export function actionWrapper({ action, accountAddress, purpose, policy, account
     async read(idsOrNull, fn) {
       const targetIds = normalizeIds(idsOrNull);
 
+      // Emergency stop gate
+      assertNotEmergencyStopped(action);
+
+      // Permission gate (allow, deny — but confirm is irrelevant for reads)
+      try {
+        assertWriteAllowed(action, policy, accountPermissions);
+      } catch (e) {
+        if (e.code === "CONFIRMATION_REQUIRED") {
+          // Read actions shouldn't need confirmation — treat as allowed.
+        } else {
+          throw e;
+        }
+      }
+
       try {
         const result = await fn();
         auditor.record({

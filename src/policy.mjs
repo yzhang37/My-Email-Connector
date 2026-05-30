@@ -168,17 +168,7 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
     );
   }
 
-  // Read-oriented actions are always allowed.
-  const readActions = new Set([
-    ACTIONS.LABELS_LIST,
-    ACTIONS.DRAFT_LIST,
-    ACTIONS.DRAFT_GET,
-  ]);
-  if (readActions.has(action)) {
-    return;
-  }
-
-  // If account has explicit permissions, use the new model.
+  // If account has explicit permissions, ALL actions (including reads) go through the permission model.
   if (accountPermissions) {
     const result = checkActionPermission(
       action,
@@ -221,6 +211,16 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
     }
 
     // ALLOW — proceed.
+    return;
+  }
+
+  // Legacy: no account permissions → read actions always allowed.
+  const readActions = new Set([
+    ACTIONS.LABELS_LIST,
+    ACTIONS.DRAFT_LIST,
+    ACTIONS.DRAFT_GET,
+  ]);
+  if (readActions.has(action)) {
     return;
   }
 

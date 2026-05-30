@@ -1097,8 +1097,12 @@ test("MCP enable emergency stop works", async () => {
   );
   assert.ok(resp.result !== null);
   // labels.list should fail due to emergency stop
+  assert.ok(labelReq.error, "labels.list should error when emergency stop is enabled");
   if (labelReq.error) {
-    assert.ok(labelReq.error.message.includes("Emergency Stop"));
+    assert.ok(
+      labelReq.error.data?.message?.includes("Emergency Stop") || labelReq.error.message?.includes("Emergency Stop"),
+      `Expected Emergency Stop error, got: ${JSON.stringify(labelReq.error)}`,
+    );
   }
 
   disableEmergencyStop();
