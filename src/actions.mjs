@@ -11,7 +11,7 @@ import {
 
 // Wrap every connector write action with policy gate + audit + dry-run.
 // Read actions also pass through for audit but skip allowlist/confirmation.
-export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions }) {
+export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, confirmed = false }) {
   const auditor = sharedAuditor();
 
   // Build warnings if permissions come from insecure source
@@ -61,7 +61,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
       }
 
       // Confirmation gate (only for writes)
-      if (requiresConfirmation(action, policy) && !policy._skipConfirmation) {
+      if (requiresConfirmation(action, policy) && !confirmed && !policy._skipConfirmation) {
         throw new ConnectorError(
           `Action "${action}" requires explicit confirmation. Pass confirm=true.`,
           { code: "CONFIRMATION_REQUIRED", safeDetails: { action } },
