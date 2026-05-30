@@ -136,8 +136,6 @@ function normalizeAccount(account, accountIds, baseDir) {
     accountSelectorRules,
     enabled: account.enabled !== false,
     selectorRules: compileAccountSelectorRules({
-      address,
-      displayName: configuredDisplayName,
       accountSelectorRules
     }),
     baseDir
@@ -181,7 +179,7 @@ function providerCapabilities(provider) {
 export function getAccount(config, selector) {
   const account = resolveAccount(config, selector);
   if (!account) {
-    throw new ConnectorError("Unknown or disabled account selector. Use an email address, display name, string listed in accountSelectorRules, or a sentence containing one configured account rule.", {
+    throw new ConnectorError("Unknown or disabled account selector. Use a string listed in accountSelectorRules, or a sentence containing one configured account rule.", {
       code: "UNKNOWN_ACCOUNT",
       safeDetails: { account: selector }
     });
@@ -213,7 +211,7 @@ function uniqueOrAmbiguous(selector, matches) {
   if (matches.length === 1) {
     return matches[0];
   }
-  throw new ConnectorError("Account selector matched multiple enabled accounts. Use the exact email address or a less ambiguous accountSelectorRules string.", {
+  throw new ConnectorError("Account selector matched multiple enabled accounts. Use a less ambiguous accountSelectorRules string.", {
     code: "AMBIGUOUS_ACCOUNT",
     safeDetails: {
       account: selector,
@@ -244,11 +242,7 @@ function normalizeSelectorText(value) {
 }
 
 function compileAccountSelectorRules(account) {
-  const candidates = [
-    account.address,
-    account.displayName,
-    ...(account.accountSelectorRules || []),
-  ].filter(Boolean);
+  const candidates = (account.accountSelectorRules || []).filter(Boolean);
 
   const dedup = new Set();
   const compiled = [];

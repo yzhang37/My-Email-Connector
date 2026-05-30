@@ -112,6 +112,7 @@ test("accountNames is ignored by selector matching", async () => {
       address: "future@example.com",
       displayName: "Future Mail",
       accountNames: ["Future Alias"],
+      accountSelectorRules: ["Future Selector"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -123,15 +124,15 @@ test("accountNames is ignored by selector matching", async () => {
   }), /Unknown or disabled account selector/);
 
   const output = await connector.search({
-    account: "future@example.com",
+    account: "Future Selector",
     query: "contract",
-    purpose: "Verify address selector still works.",
+    purpose: "Verify explicit selector rule still works.",
   });
   assert.equal(output.results[0].accountId, "future_field");
 
   const publicAccounts = connector.listAccounts();
   assert.equal(Object.prototype.hasOwnProperty.call(publicAccounts.accounts[0], "accountNames"), false);
-  assert.deepEqual(publicAccounts.accounts[0].accountSelectorRules, []);
+  assert.deepEqual(publicAccounts.accounts[0].accountSelectorRules, ["Future Selector"]);
 });
 
 test("rejects conflicting accountId and legacy alias", () => {
@@ -156,6 +157,7 @@ test("legacy alias and accountId do not participate in selector matching", async
       provider: "mock",
       address: "legacy@example.com",
       displayName: "Legacy Mail",
+      accountSelectorRules: ["legacy selector"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
@@ -167,9 +169,9 @@ test("legacy alias and accountId do not participate in selector matching", async
   }), /Unknown or disabled account selector/);
 
   const output = await connector.search({
-    account: "legacy@example.com",
+    account: "legacy selector",
     query: "contract",
-    purpose: "Verify explicit address selector still works.",
+    purpose: "Verify explicit accountSelectorRules selector still works.",
   });
   assert.equal(output.results[0].accountId, "legacy_only");
 });
@@ -240,18 +242,22 @@ test("searches a mock mailbox by configured account selector rule", async () => 
   assert.equal(output.results[0].accountId, "demo");
 });
 
-test("search accepts mailbox email address as account selector", async () => {
-  const connector = mockConnector();
-  const output = await connector.search({
+test("search rejects mailbox email address unless listed in account selector rules", async () => {
+  const connector = connectorWithAccounts([
+    {
+      accountId: "email_not_rule",
+      provider: "mock",
+      address: "demo@example.com",
+      displayName: "Demo Mailbox",
+      accountSelectorRules: ["mailbox selector"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+  await assert.rejects(() => connector.search({
     account: "demo@example.com",
     query: "contract",
     purpose: "Find the latest project-related mail.",
-  });
-  assert.equal(output.count, 1);
-  assert.equal(output.results[0].account, "demo");
-  assert.equal(output.results[0].accountId, "demo");
-  assert.equal(output.results[0].accountAddress, "demo@example.com");
-  assert.equal(output.results[0].accountDisplayName, "Demo Mailbox");
+  }), /Unknown or disabled account selector/);
 });
 
 test("search accepts configured account selector rules and sentence selectors", async () => {
@@ -266,7 +272,7 @@ test("search accepts configured account selector rules and sentence selectors", 
     },
   ]);
 
-  const fromDisplayName = await connector.search({
+  const fromRuleInsidePhrase = await connector.search({
     account: "BU Gmail",
     query: "contract",
     purpose: "Find the latest project-related mail.",
@@ -292,7 +298,7 @@ test("search accepts configured account selector rules and sentence selectors", 
     purpose: "Find the latest project-related mail.",
   });
 
-  assert.equal(fromDisplayName.results[0].account, "gmail_bu");
+  assert.equal(fromRuleInsidePhrase.results[0].account, "gmail_bu");
   assert.equal(fromLowercaseName.results[0].account, "gmail_bu");
   assert.equal(fromSentence.results[0].account, "gmail_bu");
   assert.equal(fromChineseName.results[0].account, "gmail_bu");
@@ -502,18 +508,25 @@ test("gets one mock message body and redacts obvious secrets", async () => {
   assert.equal(output.bodyText.includes("should-be-redacted"), false);
 });
 
-test("get accepts mailbox display name as account selector", async () => {
+test("get uses configured selector rules, not display name", async () => {
   const connector = connectorWithAccounts([
     {
       alias: "gmail_bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
+      accountSelectorRules: ["school mail"],
       mockFile: "fixtures/mock-mailbox.json",
     },
   ]);
-  const output = await connector.getMessage({
+  await assert.rejects(() => connector.getMessage({
     account: "BU Gmail",
+    id: "mock-002",
+    purpose: "Verify displayName is not a selector rule.",
+  }), /Unknown or disabled account selector/);
+
+  const output = await connector.getMessage({
+    account: "school mail",
     id: "mock-002",
     purpose: "Inspect the setup note body.",
   });

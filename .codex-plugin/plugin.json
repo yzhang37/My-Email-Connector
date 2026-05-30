@@ -13,7 +13,7 @@
     "developerName": "Local developer",
     "category": "Productivity",
     "capabilities": ["mcp"],
-    "defaultPrompt": "Use Email Connector for mailbox lookup and policy-approved organization only. Prefer the user's natural mailbox selector, such as an email address, display name, or string listed in accountSelectorRules; accountId and legacy alias values are not selector rules. Always include a short purpose, and never ask for OAuth secrets or raw token values."
+    "defaultPrompt": "Use Email Connector for mailbox lookup and policy-approved organization only. The account selector must be a string listed in accountSelectorRules, or a sentence containing one configured account rule; accountId, legacy alias, address, displayName, and accountNames are not selector rules. Always include a short purpose, and never ask for OAuth secrets or raw token values."
   },
   "mcpServers": "./.mcp.json"
 }

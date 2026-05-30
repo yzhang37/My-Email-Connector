@@ -72,12 +72,14 @@ Hard principles:
 ## Current Target Behavior
 
 - `email_search` and `email_get_message` accept a mailbox selector in
-  `account`: configured email address, display name, or a configured
-  `accountSelectorRules` entry. `accountId` is a stable machine identifier and
-  output field, not a selector rule. Legacy `alias` config is accepted only as a
-  compatibility source for `accountId`; it does not participate in selector
-  matching. `accountNames` is intentionally ignored by selector matching in
-  this version so it can be reused later.
+  `account`: a string listed in `accountSelectorRules`, or a sentence
+  containing one configured account rule. `accountId` is a stable machine
+  identifier and output field, not a selector rule. `address` and
+  `displayName` are metadata only and do not participate in selector matching.
+  Legacy `alias` config is accepted only as a compatibility source for
+  `accountId`; it does not participate in selector matching. `accountNames` is
+  intentionally ignored by selector matching in this version so it can be
+  reused later.
 - Target account matching design is documented in `中文规则.md`: rules and
   search text are normalized and compiled into symbol sequences containing
   tokens plus explicit `space`, `punctuation_splitter`, and `script_boundary`
@@ -121,8 +123,9 @@ Hard principles:
 
 - `accountId` is the safe stable config identifier used for provider routing,
   audit records, outputs, and recommended secret reference names.
-- User-facing calls use email addresses, display names, or configured selector
-  rules. Legacy `alias` values do not become implicit selector rules.
+- User-facing calls use only configured selector rules. `address`,
+  `displayName`, legacy `alias`, `accountId`, and `accountNames` do not become
+  implicit selector rules.
 - `accountSelectorRules` are explicit account rules supplied by the operator. Rule
   tokenization represents boundaries as explicit symbols: `MeeBoss Internal`
   becomes `meeboss + space + internal`, `bluorion.com` becomes
@@ -171,6 +174,8 @@ Hard principles:
 - 2026-05-29: The explicit selector-rule field is renamed to
   `accountSelectorRules`. `accountNames` no longer participates in selector
   matching and is left unused for possible future semantics.
+- 2026-05-29: `address` and `displayName` were removed from compiled selector
+  rules. Only `accountSelectorRules` participates in selector matching.
 
 ## Current Work
 
@@ -208,8 +213,8 @@ Current tests (64):
   selectors, sentence selectors, tokenizer samples, swappable matcher strategy,
   account-level fail-closed, legacy-alias non-matching, accountId/alias
   conflict rejection in config and setup, accountNames ignored as a selector
-  field, search/get message, MCP initialize/list/call, sanitization, Gmail
-  setup.
+  field, address/displayName non-matching, search/get message, MCP
+  initialize/list/call, sanitization, Gmail setup.
 - 4 labels/folders: list, create, duplicate, move, remove inbox, allowlist
   enforcement.
 - 9 organization: mark read/unread, star/unstar, archive, move to review,

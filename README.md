@@ -19,8 +19,8 @@ not implemented.
 ## Design Goals
 
 - Explicit account selection without leaking implementation details. Agents can
-  pass `account: "you@example.com"`, a display name, or a string listed in
-  `accountSelectorRules` instead of relying on an active connector account.
+  pass a string listed in `accountSelectorRules`, or a sentence containing one
+  configured account rule, instead of relying on an active connector account.
   Account selector matching is closed-world: configured selector rules are
   explicit rules, not fuzzy search hints. The tokenizer and swappable
   sequence-matcher design is documented in `中文规则.md`.
@@ -89,10 +89,11 @@ into the config.
 
 The `accountId` must be a safe stable identifier because the connector uses it
 in local config, outputs, audit records, and secret reference names. It is not
-an account selector rule. `email_search` and `email_get_message` accept the
-configured email address, display name, or an `accountSelectorRules` value. Legacy
-configs with `alias` still load, but `alias` is compatibility-only and never
-participates in selector matching.
+an account selector rule. `address` and `displayName` are also not selector
+rules. `email_search` and `email_get_message` accept only strings listed in
+`accountSelectorRules`, or sentences containing one configured account rule.
+Legacy configs with `alias` still load, but `alias` is compatibility-only and
+never participates in selector matching.
 The field name `accountNames` has no selector-matching behavior in this
 version; leave selector text in `accountSelectorRules`.
 

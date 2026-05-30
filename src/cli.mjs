@@ -233,7 +233,7 @@ Audit:
 
 Defaults:
   config path: EMAIL_CONNECTOR_CONFIG or ~/.email-connector/accounts.json
-  account selector: email address, display name, or string listed in accountSelectorRules
+  account selector: string listed in accountSelectorRules, or sentence containing one configured account rule
   live secret store: macOS Keychain refs in config
 `);
 }

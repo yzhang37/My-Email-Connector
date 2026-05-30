@@ -59,8 +59,7 @@ Account selector resolution went through multiple iterations:
 3. **Three-layer matcher** (final design, documented in `中文规则.md`):
    - Rule tokenizer (`tokenizeRuleText`) and search tokenizer
      (`tokenizeSearchText`).
-   - Per-account selector rules compiled from `accountSelectorRules`, `address`,
-     `displayName`.
+   - Per-account selector rules compiled only from `accountSelectorRules`.
    - Account-level matcher with distinct-account fail-closed.
    - Boundary-aware: phrase-internal spaces distinguished from punctuation
      boundaries.
@@ -77,6 +76,9 @@ Account selector resolution went through multiple iterations:
    NOT participate in selector matching). `accountNames` → `accountSelectorRules`
    (explicit rule text, not human names). Legacy `alias` loading preserved for
    compatibility. Conflicting `accountId`/`alias` fails closed.
+
+6. **Selector source cleanup**: `address`, `displayName`, `accountId`,
+   legacy `alias`, and `accountNames` do not participate in selector matching.
 
 - `npm run test:samples` passes 3 sample tests.
 - `npm run validate` passes 64 tests.
@@ -121,3 +123,28 @@ Account selector resolution went through multiple iterations:
   confirmation gate, sanitized in-memory audit, MCP tool-list negative tests.
 - Remaining caveats: live-provider write validation, in-memory audit
   persistence, boolean confirmation UX.
+
+## 2026-05-29 - Remove Metadata From Selector Compilation
+
+- User pointed out that the implementation still compiled `address` and
+  `displayName` into selector rules, contradicting the stated rule that only
+  `accountSelectorRules` should participate in matching.
+- Updated `compileAccountSelectorRules` so it compiles only
+  `accountSelectorRules`.
+- Updated MCP/CLI/README/PLAN/中文规则/plugin text so the public contract says
+  only configured selector rules participate.
+- Updated tests so mailbox email addresses and display names do not match
+  unless their text is explicitly included in `accountSelectorRules`.
+
+Validation:
+
+- Ran `npm run test:samples`.
+  - Observation path: custom test runner with `--samples` filter.
+  - Result: 3 sample tests passed.
+- Ran `npm run validate`.
+  - Harness behavior: npm invoked `npm run check`, which ran
+    `node ./bin/email-connector.mjs --help >/dev/null` and
+    `node test/run-tests.mjs`.
+  - Validation was offline/mock-based only. It did not access Gmail,
+    Microsoft Graph, Keychain secret values, live OAuth, or live mailbox state.
+  - Result: 64 tests passed.
