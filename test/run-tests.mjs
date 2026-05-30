@@ -1499,6 +1499,29 @@ test("pending confirm: re-confirm fails with PENDING_ACTION_NOT_FOUND", async ()
   assert.equal(r2.errorCode, "PENDING_ACTION_NOT_FOUND");
 });
 
+test("permission deny audits failure in actionWrapper", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "pd_audit", provider: "mock", address: "pd_audit@e.com",
+        accountSelectorRules: ["pd_audit"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: [],
+          confirmationRequired: [], deniedActions: ["message.markRead"] },
+      }],
+    }),
+  });
+
+  try {
+    await connector.markRead({ account: "pd_audit", messageId: "mock-001", purpose: "permission deny audit test scenario" });
+  } catch { /* expected */ }
+
+  const audit = connector.listAudit();
+  const denied = audit.entries.find((e) => e.action === "message.markRead" && e.outcome === "error");
+  assert.ok(denied, "permission deny should be audited");
+});
+
 test("pending confirm respects dry-run and skips execution", async () => {
   const connector = createConnector({
     config: normalizeConfig({

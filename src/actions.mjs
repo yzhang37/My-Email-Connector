@@ -58,6 +58,17 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
             },
           );
         }
+        // Audit any other gate failure (PERMISSION_DENIED, CONFIG_ERROR, etc.)
+        auditor.record({
+          action,
+          account: accountAddress,
+          purpose,
+          targetIds,
+          dryRun: false,
+          confirmed: false,
+          outcome: "error",
+          error: toSafeError(e),
+        });
         throw e;
       }
 
