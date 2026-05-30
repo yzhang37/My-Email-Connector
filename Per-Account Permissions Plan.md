@@ -10,10 +10,10 @@
 | 2 | Emergency Stop + connector_status | ✅ 完成 | 6 新, 82 总 全过, live smoke |
 | 3 | 结构化输出集成到 actions.mjs | 进行中 | — |
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
-| 5 | Provider scope check | 进行中 | — |
-| 6 | Admin CLI: show/evaluate/set/unset | 未开始 | — |
-| 7 | promote-to-secure-store | 未开始 | — |
-| 8 | 新 MCP tools (send/trash 等) | 未开始 | — |
+| 5 | Provider scope check | ✅ 完成 | Gmail scope map, 4 测试 |
+| 6 | Admin CLI: show/evaluate/set/unset | ✅ 完成 | 读写 accounts.json, 86 测试 |
+| 7 | promote-to-secure-store | 待定 | 需 Keychain 集成 |
+| 8 | 新 MCP tools (send/trash 等) | 待定 | 需 provider 实现 |
 
 ## 核心模型
 
