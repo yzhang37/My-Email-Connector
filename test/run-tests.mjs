@@ -1001,6 +1001,50 @@ test("scope check: gmail.modify covers readonly actions", () => {
   assert.equal(r.ok, true);
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// permissionsRef broken → CONFIG_ERROR on all paths
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("permissionsRef broken blocks search", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "broken_ref",
+        provider: "mock",
+        address: "broken@example.com",
+        accountSelectorRules: ["broken"],
+        permissionsRef: { type: "macos-keychain", service: "does.not.exist", account: "nobody" },
+        mockFile: "fixtures/mock-mailbox.json",
+      }],
+    }),
+  });
+  await assert.rejects(
+    () => connector.search({ account: "broken", query: "test", purpose: "test broken ref" }),
+    (e) => e.code === "CONFIG_ERROR",
+  );
+});
+
+test("permissionsRef broken blocks getMessage", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "broken_ref2",
+        provider: "mock",
+        address: "broken2@example.com",
+        accountSelectorRules: ["broken2"],
+        permissionsRef: { type: "macos-keychain", service: "does.not.exist", account: "nobody" },
+        mockFile: "fixtures/mock-mailbox.json",
+      }],
+    }),
+  });
+  await assert.rejects(
+    () => connector.getMessage({ account: "broken2", id: "x", purpose: "test broken ref get" }),
+    (e) => e.code === "CONFIG_ERROR",
+  );
+});
+
 test("MCP tools include emergency stop tools", async () => {
   const connector = mockConnector();
   const resp = await handleRequest(

@@ -100,6 +100,13 @@ export function createConnector(options = {}) {
       // Permission gate + warnings for read actions
       const searchWarnings = [];
       for (const acct of accounts) {
+        // permissionsRef broken → CONFIG_ERROR, fail closed
+        if (acct.permissionsSource === "secureStore-broken") {
+          throw new ConnectorError(
+            `Account ${acct.accountId}: permissionsRef set but secure store record cannot be read.`,
+            { code: "CONFIG_ERROR", safeDetails: { accountId: acct.accountId } },
+          );
+        }
         if (acct.permissions) {
           assertWriteAllowed("message.search", config.policy, acct.permissions);
         }
@@ -132,6 +139,14 @@ export function createConnector(options = {}) {
       guard("email_get_message");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
+
+      // permissionsRef broken → CONFIG_ERROR
+      if (account.permissionsSource === "secureStore-broken") {
+        throw new ConnectorError(
+          `Account ${account.accountId}: permissionsRef set but secure store record cannot be read.`,
+          { code: "CONFIG_ERROR", safeDetails: { accountId: account.accountId } },
+        );
+      }
 
       // Permission gate for read actions
       if (account.permissions) {
@@ -334,6 +349,15 @@ export function createConnector(options = {}) {
         account = getAccount(config, entry.accountId);
       } catch {
         return { ok: false, errorCode: "ACCOUNT_NOT_FOUND", message: "The account for this pending action no longer exists." };
+      }
+
+      // permissionsRef broken → CONFIG_ERROR
+      if (account.permissionsSource === "secureStore-broken") {
+        return {
+          ok: false,
+          errorCode: "CONFIG_ERROR",
+          message: `Account ${account.accountId}: permissionsRef set but secure store record cannot be read.`,
+        };
       }
 
       // Re-run permission check
