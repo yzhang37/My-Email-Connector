@@ -114,7 +114,7 @@ export function createConnector(options = {}) {
       guard("email_search");
       requirePurpose(input.purpose, config.policy);
       assertExplicitAccount(input, config);
-      try {
+
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
@@ -135,6 +135,7 @@ export function createConnector(options = {}) {
           const { checkProviderScope } = await import("./scope-check.mjs");
           const scopeCheck = checkProviderScope("message.search", acct.provider, scopes);
           if (!scopeCheck.ok) {
+            auditGateFailure("message.search", acct.address, input.purpose, [], new ConnectorError(scopeCheck.error.message, { code: "PROVIDER_SCOPE_MISSING" }));
             throw new ConnectorError(scopeCheck.error.message, {
               code: "PROVIDER_SCOPE_MISSING",
               safeDetails: { action: "message.search", requiredScope: scopeCheck.requiredScope },
@@ -154,7 +155,12 @@ export function createConnector(options = {}) {
           );
         }
         if (acct.permissions) {
-          assertWriteAllowed("message.search", config.policy, acct.permissions);
+          try {
+            assertWriteAllowed("message.search", config.policy, acct.permissions);
+          } catch (e) {
+            auditGateFailure("message.search", acct.address, input.purpose, [], e);
+            throw e;
+          }
         }
         searchWarnings.push(...buildWarnings(acct));
       }
@@ -207,16 +213,12 @@ export function createConnector(options = {}) {
         results: results.slice(0, maxResults),
         warnings: searchWarnings.length ? searchWarnings : undefined,
       };
-      } catch (error) {
-        auditGateFailure("message.search", input.account || "all", input.purpose, [], error);
-        throw error;
-      }
     },
 
     async getMessage(input) {
       guard("email_get_message");
       requirePurpose(input.purpose, config.policy);
-      try {
+
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
@@ -251,7 +253,12 @@ export function createConnector(options = {}) {
 
       // Permission gate for read actions
       if (account.permissions) {
-        assertWriteAllowed("message.get", config.policy, account.permissions);
+        try {
+          assertWriteAllowed("message.get", config.policy, account.permissions);
+        } catch (e) {
+          auditGateFailure("message.get", account.address, input.purpose, [input.id], e);
+          throw e;
+        }
       }
 
       const getWarnings = buildWarnings(account);
@@ -283,10 +290,6 @@ export function createConnector(options = {}) {
       }
 
       return result;
-      } catch (error) {
-        auditGateFailure("message.get", input.account || "unknown", input.purpose, [input.id], error);
-        throw error;
-      }
     },
 
     // ── Labels / Folders ────────────────────────────────────────────────

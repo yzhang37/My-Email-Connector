@@ -200,3 +200,31 @@ Conclusion:
 
 - The final commit does not complete `Per-Account Permissions Plan.md`; it is a
   partial implementation with passing offline tests for the covered slices.
+
+## 2026-05-30 - Permission Gate Audit Recheck
+
+Context:
+
+- User asked whether ordinary write-action permission gate failures are now
+  audited.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, and recent `EXPERIMENTS.md` entries.
+- Inspected current `src/actions.mjs`, `src/core.mjs`, and
+  `test/run-tests.mjs`.
+- Ran `node test/run-tests.mjs --grep "permission deny audits failure in actionWrapper"`.
+
+Observation path and harness side effects:
+
+- The validation was a single offline/mock test selected by grep.
+- It did not access Gmail, Microsoft Graph, live OAuth, Keychain secret values,
+  or live mailbox state.
+- It did not run the full validation suite or Emergency Stop tests.
+
+Result:
+
+- Current HEAD includes `375bf7d Fix: permission deny in actionWrapper audited`.
+- `actionWrapper.run()` now records an error audit entry for non-confirmation
+  policy gate failures such as `PERMISSION_DENIED`.
+- The targeted test passed: `1 tests passed`.
