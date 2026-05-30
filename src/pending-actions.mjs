@@ -30,8 +30,14 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + DEFAULT_TTL_MS);
-
   const id = generateId({ accountId, action, targetIds, createdAt: now.toISOString() });
+
+  // Add content hash to prevent tampering
+  const contentHash = createHash("sha256")
+    .update(JSON.stringify({ accountId, action, targetIds, ...boundContent }))
+    .digest("hex");
+
+  const sealedContent = Object.freeze({ ...boundContent, _contentHash: contentHash });
 
   /** @type {PendingAction} */
   const entry = Object.freeze({
@@ -39,7 +45,7 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
     accountId,
     action,
     targetIds: Object.freeze([...targetIds]),
-    boundContent: Object.freeze({ ...boundContent }),
+    boundContent: sealedContent,
     createdAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
     purpose: purpose || "",

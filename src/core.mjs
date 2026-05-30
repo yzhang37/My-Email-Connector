@@ -1,4 +1,5 @@
 import { getAccount, listPublicAccounts, loadConfig } from "./config.mjs";
+import { createHash } from "node:crypto";
 import { ConnectorError, toSafeError } from "./errors.mjs";
 import {
   assertExplicitAccount,
@@ -475,6 +476,16 @@ export function createConnector(options = {}) {
 
       const { entry } = result;
       const { action, targetIds } = entry;
+
+      // Verify bound content hasn't been tampered with
+      const expectedHash = createHash("sha256")
+        .update(JSON.stringify({ accountId: entry.accountId, action, targetIds, ...Object.fromEntries(
+          Object.entries(entry.boundContent).filter(([k]) => k !== "_contentHash")
+        )}))
+        .digest("hex");
+      if (entry.boundContent._contentHash && expectedHash !== entry.boundContent._contentHash) {
+        return { ok: false, errorCode: "PENDING_ACTION_TAMPERED", message: "Bound content hash mismatch. The pending action may have been tampered with." };
+      }
 
       // Re-run full gate: account resolver (direct accountId lookup)
       let account = config.accounts.find((a) => a.accountId === entry.accountId);
