@@ -1,0 +1,66 @@
+// In-memory audit trail. Audit entries must not contain secrets or full
+// message bodies. The connector exposes audit records through health and
+// through an explicit audit list tool.
+
+const trail = [];
+
+export function createAuditor() {
+  return {
+    record(entry) {
+      const record = Object.freeze({
+        timestamp: new Date().toISOString(),
+        ...sanitizeEntry(entry),
+      });
+      trail.push(record);
+      return record;
+    },
+
+    list() {
+      return [...trail];
+    },
+
+    clear() {
+      trail.length = 0;
+    },
+  };
+}
+
+function sanitizeEntry(entry) {
+  const safe = {
+    action: entry.action || "unknown",
+    account: entry.account || "",
+    purpose: entry.purpose || "",
+  };
+
+  if (entry.targetIds && entry.targetIds.length > 0) {
+    safe.targetIds = entry.targetIds.slice(0, 50);
+  }
+
+  if (entry.labelId) {
+    safe.labelId = entry.labelId;
+  }
+
+  if (entry.labelName) {
+    safe.labelName = entry.labelName;
+  }
+
+  safe.dryRun = entry.dryRun === true;
+  safe.confirmed = entry.confirmed !== false;
+  safe.outcome = entry.outcome || "unknown";
+
+  if (entry.error) {
+    safe.error = { code: entry.error.code || "", message: entry.error.message || "" };
+  }
+
+  return safe;
+}
+
+// Shared auditor instance across the connector.
+let shared;
+
+export function sharedAuditor() {
+  if (!shared) {
+    shared = createAuditor();
+  }
+  return shared;
+}

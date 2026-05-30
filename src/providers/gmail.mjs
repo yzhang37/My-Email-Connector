@@ -14,7 +14,7 @@ export function createGmailProvider(account, options = {}) {
     if (!account.oauth || !account.oauth.clientId || !account.oauth.refreshTokenRef) {
       throw new ConnectorError("Gmail account is missing oauth.clientId or oauth.refreshTokenRef.", {
         code: "ACCOUNT_NOT_CONFIGURED",
-        safeDetails: { account: account.alias }
+        safeDetails: { account: account.alias },
       });
     }
 
@@ -22,7 +22,7 @@ export function createGmailProvider(account, options = {}) {
     const body = {
       client_id: account.oauth.clientId,
       refresh_token: refreshToken,
-      grant_type: "refresh_token"
+      grant_type: "refresh_token",
     };
 
     if (account.oauth.clientSecretRef) {
@@ -32,7 +32,7 @@ export function createGmailProvider(account, options = {}) {
     return refreshAccessToken({
       url: GOOGLE_TOKEN_URL,
       body,
-      provider: "gmail"
+      provider: "gmail",
     });
   }
 
@@ -71,17 +71,188 @@ export function createGmailProvider(account, options = {}) {
         ...normalizeGmailSummary(account, detail, policy),
         to: headerList(detail, "To"),
         cc: headerList(detail, "Cc"),
-        bodyText: sanitizeMessageBody(extractGmailText(detail.payload), policy.bodyCharLimit)
+        bodyText: sanitizeMessageBody(extractGmailText(detail.payload), policy.bodyCharLimit),
       };
-    }
+    },
+
+    // ── Labels ──────────────────────────────────────────────────────────
+
+    async listLabels() {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/labels`);
+      const payload = await fetchJson(url, token, "GMAIL_LABELS_LIST_FAILED");
+      return {
+        labels: (payload.labels || []).map((label) => ({
+          id: label.id,
+          name: label.name,
+          type: label.type || "user",
+        })),
+      };
+    },
+
+    async createLabel({ name }) {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/labels`);
+      const payload = await fetchJson(
+        url,
+        token,
+        "GMAIL_LABEL_CREATE_FAILED",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: String(name).trim(),
+            labelListVisibility: "labelShow",
+            messageListVisibility: "show",
+          }),
+          headers: { "content-type": "application/json" },
+        },
+      );
+      return { label: { id: payload.id, name: payload.name, type: payload.type || "user" } };
+    },
+
+    async moveMessage({ id, labelId }) {
+      const token = await accessToken();
+      await modifyMessage(token, id, { addLabelIds: [labelId] });
+      return { ok: true };
+    },
+
+    async removeFromInbox({ id }) {
+      const token = await accessToken();
+      await modifyMessage(token, id, { removeLabelIds: ["INBOX"] });
+      return { ok: true };
+    },
+
+    // ── Message organization ────────────────────────────────────────────
+
+    async markRead({ id }) {
+      const token = await accessToken();
+      await modifyMessage(token, id, { removeLabelIds: ["UNREAD"] });
+      return { ok: true };
+    },
+
+    async markUnread({ id }) {
+      const token = await accessToken();
+      await modifyMessage(token, id, { addLabelIds: ["UNREAD"] });
+      return { ok: true };
+    },
+
+    async star({ id }) {
+      const token = await accessToken();
+      await modifyMessage(token, id, { addLabelIds: ["STARRED"] });
+      return { ok: true };
+    },
+
+    async unstar({ id }) {
+      const token = await accessToken();
+      await modifyMessage(token, id, { removeLabelIds: ["STARRED"] });
+      return { ok: true };
+    },
+
+    async archive({ id }) {
+      const token = await accessToken();
+      await modifyMessage(token, id, { removeLabelIds: ["INBOX"] });
+      return { ok: true };
+    },
+
+    async getMessageMeta({ id }) {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(id)}`);
+      url.searchParams.set("format", "minimal");
+      const detail = await fetchJson(url, token, "GMAIL_MESSAGE_META_FAILED");
+      const labels = detail.labelIds || [];
+      return {
+        isRead: !labels.includes("UNREAD"),
+        isStarred: labels.includes("STARRED"),
+        isArchived: !labels.includes("INBOX"),
+        labels: labels.map((lid) => ({ id: lid, name: lid, type: lid === "INBOX" ? "system" : "user" })),
+      };
+    },
+
+    // ── Drafts ──────────────────────────────────────────────────────────
+
+    async createDraft({ to, subject, body }) {
+      const token = await accessToken();
+      const raw = buildDraftMessage({ to, subject, body });
+      const url = new URL(`${GMAIL_API}/drafts`);
+      const payload = await fetchJson(
+        url,
+        token,
+        "GMAIL_DRAFT_CREATE_FAILED",
+        {
+          method: "POST",
+          body: JSON.stringify({ message: { raw } }),
+          headers: { "content-type": "application/json" },
+        },
+      );
+      return { draft: { id: payload.id, messageId: payload.message?.id } };
+    },
+
+    async listDrafts({ maxResults }) {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/drafts`);
+      url.searchParams.set("maxResults", String(maxResults || 10));
+      const payload = await fetchJson(url, token, "GMAIL_DRAFT_LIST_FAILED");
+      return {
+        drafts: (payload.drafts || []).map((draft) => ({
+          id: draft.id,
+          messageId: draft.message?.id,
+        })),
+      };
+    },
+
+    async getDraft({ id }) {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/drafts/${encodeURIComponent(id)}`);
+      url.searchParams.set("format", "full");
+      const payload = await fetchJson(url, token, "GMAIL_DRAFT_GET_FAILED");
+      const msg = payload.message || {};
+      return {
+        draft: {
+          id: payload.id,
+          to: headerList(msg, "To"),
+          cc: headerList(msg, "Cc"),
+          subject: header(msg, "Subject") || "(no subject)",
+          body: sanitizeMessageBody(extractGmailText(msg.payload), policy.bodyCharLimit),
+        },
+      };
+    },
+
+    async replaceDraft({ id, to, subject, body }) {
+      const token = await accessToken();
+      const raw = buildDraftMessage({ to, subject, body });
+      const url = new URL(`${GMAIL_API}/drafts/${encodeURIComponent(id)}`);
+      await fetchJson(
+        url,
+        token,
+        "GMAIL_DRAFT_REPLACE_FAILED",
+        {
+          method: "PUT",
+          body: JSON.stringify({ message: { raw } }),
+          headers: { "content-type": "application/json" },
+        },
+      );
+      return { ok: true };
+    },
+
+    async deleteDraft({ id }) {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/drafts/${encodeURIComponent(id)}`);
+      await fetchJson(url, token, "GMAIL_DRAFT_DELETE_FAILED", { method: "DELETE" });
+      return { ok: true };
+    },
   };
 }
 
-async function fetchJson(url, token, code) {
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+async function fetchJson(url, token, code, extraOptions = {}) {
   const response = await requestJson(url, {
+    method: extraOptions.method || "GET",
     headers: {
-      authorization: `Bearer ${token}`
-    }
+      authorization: `Bearer ${token}`,
+      ...(extraOptions.headers || {}),
+    },
+    body: extraOptions.body,
   });
   const payload = response.json || {};
   if (!response.ok) {
@@ -89,14 +260,45 @@ async function fetchJson(url, token, code) {
       code,
       safeDetails: {
         status: response.status,
-        reason: payload.error && payload.error.message
-      }
+        reason: payload.error && payload.error.message,
+      },
     });
   }
   return payload;
 }
 
+async function modifyMessage(token, messageId, modification) {
+  const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(messageId)}/modify`);
+  await fetchJson(
+    url,
+    token,
+    "GMAIL_MODIFY_FAILED",
+    {
+      method: "POST",
+      body: JSON.stringify(modification),
+      headers: { "content-type": "application/json" },
+    },
+  );
+}
+
+function buildDraftMessage({ to, subject, body }) {
+  const toHeader = Array.isArray(to) && to.length > 0
+    ? `To: ${to.join(", ")}\r\n`
+    : "";
+  const subjectHeader = subject ? `Subject: ${subject}\r\n` : "";
+  const contentType = "Content-Type: text/plain; charset=utf-8\r\n";
+  const text = [
+    toHeader,
+    subjectHeader,
+    contentType,
+    "\r\n",
+    body || "",
+  ].join("");
+  return Buffer.from(text, "utf8").toString("base64url");
+}
+
 function normalizeGmailSummary(account, message, policy) {
+  const labels = message.labelIds || [];
   return {
     account: account.alias,
     accountAddress: account.address,
@@ -107,8 +309,14 @@ function normalizeGmailSummary(account, message, policy) {
     subject: header(message, "Subject") || "(no subject)",
     from: header(message, "From"),
     receivedAt: header(message, "Date"),
-    webLink: account.address ? `https://mail.google.com/mail/u/${encodeURIComponent(account.address)}/#all/${message.id}` : null,
-    snippet: normalizeSnippet(message.snippet || "", policy.snippetCharLimit)
+    webLink: account.address
+      ? `https://mail.google.com/mail/u/${encodeURIComponent(account.address)}/#all/${message.id}`
+      : null,
+    snippet: normalizeSnippet(message.snippet || "", policy.snippetCharLimit),
+    isRead: !labels.includes("UNREAD"),
+    isStarred: labels.includes("STARRED"),
+    isArchived: !labels.includes("INBOX"),
+    labels: labels.map((lid) => ({ id: lid, name: lid, type: lid === "INBOX" ? "system" : "user" })),
   };
 }
 
@@ -124,9 +332,7 @@ function headerList(message, name) {
 }
 
 function extractGmailText(payload) {
-  if (!payload) {
-    return "";
-  }
+  if (!payload) return "";
 
   if (payload.mimeType === "text/plain" && payload.body?.data) {
     return decodeBase64Url(payload.body.data);

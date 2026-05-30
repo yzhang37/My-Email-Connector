@@ -1,20 +1,51 @@
 import { getAccount, listPublicAccounts, loadConfig } from "./config.mjs";
-import { toSafeError } from "./errors.mjs";
-import { assertExplicitAccount, clampMaxResults, requirePurpose } from "./policy.mjs";
+import { ConnectorError, toSafeError } from "./errors.mjs";
+import {
+  assertExplicitAccount,
+  clampMaxResults,
+  requirePurpose,
+  ACTIONS,
+} from "./policy.mjs";
 import { createProvider } from "./providers/index.mjs";
 import { SecretResolver, publicSecretRef } from "./secrets.mjs";
+import { actionWrapper } from "./actions.mjs";
+import { sharedAuditor } from "./audit.mjs";
 
 export function createConnector(options = {}) {
   const config = options.config || loadConfig(options.configPath);
   const secretResolver = options.secretResolver || new SecretResolver();
+  const providerCache = new Map();
+
+  function providerFor(accountSelector) {
+    const account = getAccount(config, accountSelector);
+    const key = account.alias;
+    if (!providerCache.has(key)) {
+      providerCache.set(key, {
+        account,
+        provider: createProvider(account, { secretResolver, policy: config.policy }),
+      });
+    }
+    return providerCache.get(key);
+  }
+
+  function wrap({ action, account, purpose }) {
+    return actionWrapper({
+      action,
+      accountAddress: account.address,
+      purpose,
+      policy: config.policy,
+    });
+  }
 
   return {
     config,
 
+    // ── Existing ────────────────────────────────────────────────────────
+
     listAccounts() {
       return {
         policy: publicPolicy(config.policy),
-        accounts: listPublicAccounts(config)
+        accounts: listPublicAccounts(config),
       };
     },
 
@@ -22,7 +53,8 @@ export function createConnector(options = {}) {
       return {
         configPath: config.path || null,
         policy: publicPolicy(config.policy),
-        accounts: config.accounts.map((account) => accountHealth(account))
+        accounts: config.accounts.map((account) => accountHealth(account)),
+        auditCount: sharedAuditor().list().length,
       };
     },
 
@@ -33,32 +65,184 @@ export function createConnector(options = {}) {
       const accounts = input.all === true
         ? config.accounts.filter((account) => account.enabled)
         : [getAccount(config, input.account)];
-      const perAccountLimit = input.all === true ? maxResults : maxResults;
       const results = [];
 
       for (const account of accounts) {
         const provider = createProvider(account, { secretResolver, policy: config.policy });
         const messages = await provider.search({
           query: input.query || "",
-          maxResults: perAccountLimit
+          maxResults,
         });
         results.push(...messages);
       }
 
-      results.sort((a, b) => String(b.receivedAt || "").localeCompare(String(a.receivedAt || "")));
+      results.sort((a, b) =>
+        String(b.receivedAt || "").localeCompare(String(a.receivedAt || "")),
+      );
       return {
         query: input.query || "",
         count: Math.min(results.length, maxResults),
-        results: results.slice(0, maxResults)
+        results: results.slice(0, maxResults),
       };
     },
 
     async getMessage(input) {
       requirePurpose(input.purpose, config.policy);
-      const account = getAccount(config, input.account);
-      const provider = createProvider(account, { secretResolver, policy: config.policy });
+      const { account, provider } = providerFor(input.account);
       return provider.getMessage({ id: input.id });
-    }
+    },
+
+    // ── Labels / Folders ────────────────────────────────────────────────
+
+    async listLabels(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.LABELS_LIST, account, purpose: input.purpose });
+      return w.read(null, () => provider.listLabels());
+    },
+
+    async createLabel(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.LABEL_CREATE, account, purpose: input.purpose });
+      return w.run([], () => provider.createLabel({ name: input.name }));
+    },
+
+    async moveMessage(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_MOVE, account, purpose: input.purpose });
+      return w.run([input.messageId], () =>
+        provider.moveMessage({ id: input.messageId, labelId: input.labelId }),
+      );
+    },
+
+    async removeFromInbox(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_REMOVE_INBOX, account, purpose: input.purpose });
+      return w.run([input.messageId], () =>
+        provider.removeFromInbox({ id: input.messageId }),
+      );
+    },
+
+    // ── Message organization ────────────────────────────────────────────
+
+    async markRead(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_MARK_READ, account, purpose: input.purpose });
+      return w.run([input.messageId], () => provider.markRead({ id: input.messageId }));
+    },
+
+    async markUnread(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_MARK_UNREAD, account, purpose: input.purpose });
+      return w.run([input.messageId], () => provider.markUnread({ id: input.messageId }));
+    },
+
+    async star(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_STAR, account, purpose: input.purpose });
+      return w.run([input.messageId], () => provider.star({ id: input.messageId }));
+    },
+
+    async unstar(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_UNSTAR, account, purpose: input.purpose });
+      return w.run([input.messageId], () => provider.unstar({ id: input.messageId }));
+    },
+
+    async archive(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_ARCHIVE, account, purpose: input.purpose });
+      return w.run([input.messageId], () => provider.archive({ id: input.messageId }));
+    },
+
+    async moveToReview(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const reviewLabel = config.policy.reviewLabel || "Review";
+      const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_REVIEW, account, purpose: input.purpose });
+      return w.run([input.messageId], async () => {
+        // Ensure review label exists, then apply it and archive
+        const { label } = await provider.createLabel({ name: reviewLabel });
+        await provider.moveMessage({ id: input.messageId, labelId: label.id });
+        await provider.removeFromInbox({ id: input.messageId });
+        return { ok: true, labelId: label.id };
+      });
+    },
+
+    async moveToDeletionCandidate(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const deletionLabel = config.policy.deletionCandidateLabel || "Deletion Candidate";
+      const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_DELETION, account, purpose: input.purpose });
+      return w.run([input.messageId], async () => {
+        const { label } = await provider.createLabel({ name: deletionLabel });
+        await provider.moveMessage({ id: input.messageId, labelId: label.id });
+        await provider.removeFromInbox({ id: input.messageId });
+        return { ok: true, labelId: label.id };
+      });
+    },
+
+    // ── Drafts ──────────────────────────────────────────────────────────
+
+    async createDraft(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.DRAFT_CREATE, account, purpose: input.purpose });
+      return w.run([], () =>
+        provider.createDraft({ to: input.to, subject: input.subject, body: input.body }),
+      );
+    },
+
+    async listDrafts(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.DRAFT_LIST, account, purpose: input.purpose });
+      return w.read(null, () =>
+        provider.listDrafts({ maxResults: clampMaxResults(input.maxResults, config.policy) }),
+      );
+    },
+
+    async getDraft(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.DRAFT_GET, account, purpose: input.purpose });
+      return w.read([input.id], () => provider.getDraft({ id: input.id }));
+    },
+
+    async replaceDraft(input) {
+      requirePurpose(input.purpose, config.policy);
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.DRAFT_REPLACE, account, purpose: input.purpose });
+      return w.run([input.id], () =>
+        provider.replaceDraft({ id: input.id, to: input.to, subject: input.subject, body: input.body }),
+      );
+    },
+
+    async deleteDraft(input) {
+      requirePurpose(input.purpose, config.policy);
+      if (!input.confirm) {
+        throw new ConnectorError("Draft deletion requires confirmation. Pass confirm=true.", {
+          code: "CONFIRMATION_REQUIRED",
+        });
+      }
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.DRAFT_DELETE, account, purpose: input.purpose });
+      return w.run([input.id], () => provider.deleteDraft({ id: input.id }));
+    },
+
+    // ── Audit ───────────────────────────────────────────────────────────
+
+    listAudit() {
+      return { entries: sharedAuditor().list() };
+    },
   };
 }
 
@@ -69,7 +253,12 @@ function publicPolicy(policy) {
     bodyCharLimit: policy.bodyCharLimit,
     snippetCharLimit: policy.snippetCharLimit,
     allowAllAccountsSearch: policy.allowAllAccountsSearch,
-    requirePurpose: policy.requirePurpose
+    requirePurpose: policy.requirePurpose,
+    writeAllowlist: policy.writeAllowlist || [],
+    requiresConfirmation: policy.requiresConfirmation || false,
+    dryRun: policy.dryRun || false,
+    reviewLabel: policy.reviewLabel || "Review",
+    deletionCandidateLabel: policy.deletionCandidateLabel || "Deletion Candidate",
   };
 }
 
@@ -79,13 +268,15 @@ function accountHealth(account) {
     provider: account.provider,
     address: account.address,
     enabled: account.enabled,
-    oauth: account.oauth ? {
-      clientIdConfigured: Boolean(account.oauth.clientId),
-      tenantIdConfigured: Boolean(account.oauth.tenantId),
-      refreshTokenRef: publicSecretRef(account.oauth.refreshTokenRef),
-      clientSecretRef: publicSecretRef(account.oauth.clientSecretRef)
-    } : undefined,
-    mockFile: account.provider === "mock" ? account.mockFile : undefined
+    oauth: account.oauth
+      ? {
+          clientIdConfigured: Boolean(account.oauth.clientId),
+          tenantIdConfigured: Boolean(account.oauth.tenantId),
+          refreshTokenRef: publicSecretRef(account.oauth.refreshTokenRef),
+          clientSecretRef: publicSecretRef(account.oauth.clientSecretRef),
+        }
+      : undefined,
+    mockFile: account.provider === "mock" ? account.mockFile : undefined,
   };
 }
 

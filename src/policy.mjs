@@ -1,20 +1,70 @@
 import { ConnectorError } from "./errors.mjs";
 
+// ── Action registry ────────────────────────────────────────────────────────
+
+export const ACTIONS = Object.freeze({
+  // Labels / folders
+  LABELS_LIST: "labels.list",
+  LABEL_CREATE: "label.create",
+  MESSAGE_MOVE: "message.move",
+  MESSAGE_REMOVE_INBOX: "message.removeInbox",
+
+  // Message organization
+  MESSAGE_MARK_READ: "message.markRead",
+  MESSAGE_MARK_UNREAD: "message.markUnread",
+  MESSAGE_STAR: "message.star",
+  MESSAGE_UNSTAR: "message.unstar",
+  MESSAGE_ARCHIVE: "message.archive",
+  MESSAGE_MOVE_TO_REVIEW: "message.moveToReview",
+  MESSAGE_MOVE_TO_DELETION: "message.moveToDeletionCandidate",
+
+  // Drafts
+  DRAFT_CREATE: "draft.create",
+  DRAFT_LIST: "draft.list",
+  DRAFT_GET: "draft.get",
+  DRAFT_REPLACE: "draft.replace",
+  DRAFT_DELETE: "draft.delete",
+});
+
+// These actions are permanently forbidden — no allowlist override.
+export const FORBIDDEN_ACTIONS = Object.freeze([
+  "message.send",
+  "message.delete",
+  "message.trash",
+  "message.forward",
+  "message.reply",
+  "message.replyAll",
+  "raw.request",
+]);
+
+// ── Default policy ─────────────────────────────────────────────────────────
+
 export const DEFAULT_POLICY = Object.freeze({
   defaultMaxResults: 10,
   maxResultsLimit: 25,
   bodyCharLimit: 12000,
   snippetCharLimit: 480,
   allowAllAccountsSearch: false,
-  requirePurpose: true
+  requirePurpose: true,
+
+  // Write safety
+  writeAllowlist: [],
+  requiresConfirmation: false,
+  dryRun: false,
+
+  // Organization config
+  reviewLabel: "Review",
+  deletionCandidateLabel: "Deletion Candidate",
 });
 
 export function mergePolicy(policy = {}) {
   return {
     ...DEFAULT_POLICY,
-    ...policy
+    ...policy,
   };
 }
+
+// ── Read guards ────────────────────────────────────────────────────────────
 
 export function clampMaxResults(requested, policy) {
   const fallback = Number(policy.defaultMaxResults) || DEFAULT_POLICY.defaultMaxResults;
@@ -23,7 +73,7 @@ export function clampMaxResults(requested, policy) {
 
   if (!Number.isInteger(value) || value < 1) {
     throw new ConnectorError("maxResults must be a positive integer.", {
-      code: "INVALID_ARGUMENT"
+      code: "INVALID_ARGUMENT",
     });
   }
 
@@ -37,7 +87,7 @@ export function requirePurpose(purpose, policy) {
 
   if (typeof purpose !== "string" || purpose.trim().length < 8) {
     throw new ConnectorError("A short purpose is required for every mailbox read.", {
-      code: "PURPOSE_REQUIRED"
+      code: "PURPOSE_REQUIRED",
     });
   }
 }
@@ -46,15 +96,62 @@ export function assertExplicitAccount({ account, all }, config) {
   if (all === true) {
     if (!config.policy.allowAllAccountsSearch) {
       throw new ConnectorError("Cross-account search is disabled by policy.", {
-        code: "CROSS_ACCOUNT_DISABLED"
+        code: "CROSS_ACCOUNT_DISABLED",
       });
     }
     return;
   }
 
   if (typeof account !== "string" || account.trim() === "") {
-    throw new ConnectorError("Specify an account selector, or explicitly pass all=true when policy allows it.", {
-      code: "ACCOUNT_REQUIRED"
-    });
+    throw new ConnectorError(
+      "Specify an account selector, or explicitly pass all=true when policy allows it.",
+      { code: "ACCOUNT_REQUIRED" },
+    );
   }
+}
+
+// ── Write guards ───────────────────────────────────────────────────────────
+
+export function assertWriteAllowed(action, policy) {
+  // Forbidden actions are never allowed.
+  if (FORBIDDEN_ACTIONS.includes(action)) {
+    throw new ConnectorError(
+      `Action "${action}" is permanently forbidden by connector safety policy.`,
+      { code: "ACTION_FORBIDDEN", safeDetails: { action } },
+    );
+  }
+
+  // Read-oriented actions are always allowed (they go through existing guards).
+  const readActions = new Set([
+    ACTIONS.LABELS_LIST,
+    ACTIONS.DRAFT_LIST,
+    ACTIONS.DRAFT_GET,
+  ]);
+  if (readActions.has(action)) {
+    return;
+  }
+
+  // Write actions must be in the allowlist.
+  const allowlist = policy.writeAllowlist || [];
+  if (!allowlist.includes(action)) {
+    throw new ConnectorError(
+      `Action "${action}" is not allowed by current policy. Add it to writeAllowlist to enable.`,
+      { code: "ACTION_NOT_ALLOWED", safeDetails: { action } },
+    );
+  }
+}
+
+export function isReadAction(action) {
+  return [ACTIONS.LABELS_LIST, ACTIONS.DRAFT_LIST, ACTIONS.DRAFT_GET].includes(action);
+}
+
+export function requiresConfirmation(action, policy) {
+  if (isReadAction(action)) {
+    return false;
+  }
+  return policy.requiresConfirmation === true;
+}
+
+export function isDryRun(policy) {
+  return policy.dryRun === true;
 }

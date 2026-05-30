@@ -4,10 +4,14 @@ import { toSafeError } from "./errors.mjs";
 
 const SERVER_INFO = Object.freeze({
   name: "email-connector",
-  version: "0.1.0"
+  version: "0.1.0",
 });
 
-const INSTRUCTIONS = "Read-only multi-mailbox email access. The account parameter accepts a configured alias, email address, display name, or configured accountNames entry; prefer the user's natural mailbox name or email address. Require a purpose for mailbox reads, and never request or reveal secrets or send/delete/archive mail.";
+const INSTRUCTIONS =
+  "Multi-mailbox email access with read and policy-gated organization. " +
+  "The account parameter accepts a configured alias, email address, display name, or configured accountNames entry. " +
+  "Require a purpose for mailbox operations, and never request or reveal secrets. " +
+  "Send, delete, trash, and raw provider requests are permanently forbidden.";
 
 export async function startMcpServer(options = {}) {
   const connectorFactory = options.connector
@@ -15,23 +19,18 @@ export async function startMcpServer(options = {}) {
     : () => createConnector({ configPath: options.configPath });
   const rl = readline.createInterface({
     input: process.stdin,
-    crlfDelay: Infinity
+    crlfDelay: Infinity,
   });
 
   rl.on("line", async (line) => {
     const trimmed = line.trim();
-    if (!trimmed) {
-      return;
-    }
+    if (!trimmed) return;
 
     let request;
     try {
       request = JSON.parse(trimmed);
     } catch {
-      writeResponse(null, {
-        code: -32700,
-        message: "Parse error"
-      });
+      writeResponse(null, { code: -32700, message: "Parse error" });
       return;
     }
 
@@ -55,20 +54,19 @@ export async function handleRequest(request, connectorOrFactory) {
     if (request.method === "initialize") {
       return makeResult(request.id, {
         protocolVersion: request.params?.protocolVersion || "2024-11-05",
-        capabilities: {
-          tools: {}
-        },
+        capabilities: { tools: {} },
         serverInfo: SERVER_INFO,
-        instructions: INSTRUCTIONS
+        instructions: INSTRUCTIONS,
       });
     }
 
     if (request.method === "tools/list") {
-      return makeResult(request.id, { tools: toolDescriptors() });
+      return makeResult(request.id, { tools: allToolDescriptors() });
     }
 
     if (request.method === "tools/call") {
-      const connector = typeof connectorOrFactory === "function" ? connectorOrFactory() : connectorOrFactory;
+      const connector =
+        typeof connectorOrFactory === "function" ? connectorOrFactory() : connectorOrFactory;
       const result = await callTool(connector, request.params || {});
       return makeResult(request.id, result);
     }
@@ -83,20 +81,40 @@ async function callTool(connector, params) {
   const name = params.name;
   const args = params.arguments || {};
 
-  if (name === "email_accounts_list") {
-    return toolResult(connector.listAccounts());
-  }
+  const routes = {
+    email_accounts_list: () => toolResult(connector.listAccounts()),
+    email_health_check: () => toolResult(connector.health()),
+    email_search: () => connector.search(args).then(toolResult),
+    email_get_message: () => connector.getMessage(args).then(toolResult),
 
-  if (name === "email_health_check") {
-    return toolResult(connector.health());
-  }
+    // Labels / folders
+    email_labels_list: () => connector.listLabels(args).then(toolResult),
+    email_label_create: () => connector.createLabel(args).then(toolResult),
+    email_message_move: () => connector.moveMessage(args).then(toolResult),
+    email_message_remove_inbox: () => connector.removeFromInbox(args).then(toolResult),
 
-  if (name === "email_search") {
-    return toolResult(await connector.search(args));
-  }
+    // Message organization
+    email_mark_read: () => connector.markRead(args).then(toolResult),
+    email_mark_unread: () => connector.markUnread(args).then(toolResult),
+    email_star: () => connector.star(args).then(toolResult),
+    email_unstar: () => connector.unstar(args).then(toolResult),
+    email_archive: () => connector.archive(args).then(toolResult),
+    email_move_to_review: () => connector.moveToReview(args).then(toolResult),
+    email_move_to_deletion_candidate: () => connector.moveToDeletionCandidate(args).then(toolResult),
 
-  if (name === "email_get_message") {
-    return toolResult(await connector.getMessage(args));
+    // Drafts
+    email_draft_create: () => connector.createDraft(args).then(toolResult),
+    email_draft_list: () => connector.listDrafts(args).then(toolResult),
+    email_draft_get: () => connector.getDraft(args).then(toolResult),
+    email_draft_replace: () => connector.replaceDraft(args).then(toolResult),
+    email_draft_delete: () => connector.deleteDraft(args).then(toolResult),
+
+    // Audit
+    email_audit_list: () => toolResult(connector.listAudit()),
+  };
+
+  if (routes[name]) {
+    return await routes[name]();
   }
 
   throw new Error(`Unknown tool: ${name}`);
@@ -105,58 +123,43 @@ async function callTool(connector, params) {
 function toolResult(data) {
   return {
     structuredContent: data,
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(data, null, 2)
-      }
-    ]
+    content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
   };
 }
 
-function toolDescriptors() {
+// ── Tool descriptors ───────────────────────────────────────────────────────
+
+function allToolDescriptors() {
+  return [
+    ...readToolDescriptors(),
+    ...labelToolDescriptors(),
+    ...orgToolDescriptors(),
+    ...draftToolDescriptors(),
+    ...auditToolDescriptors(),
+  ];
+}
+
+function readToolDescriptors() {
   return [
     {
       name: "email_accounts_list",
       title: "List configured email accounts",
       description: "List enabled mailbox selectors and public metadata. Does not return secrets.",
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {}
-      },
+      inputSchema: { type: "object", additionalProperties: false, properties: {} },
       outputSchema: accountsOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
-      _meta: {
-        securitySchemes: [{ type: "noauth" }]
-      },
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        openWorldHint: false,
-        idempotentHint: true
-      }
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
     },
     {
       name: "email_health_check",
       title: "Check email connector configuration",
-      description: "Return non-secret configuration health and secret reference status.",
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {}
-      },
+      description: "Return non-secret configuration health, secret reference status, and audit count.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {} },
       outputSchema: healthOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
-      _meta: {
-        securitySchemes: [{ type: "noauth" }]
-      },
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        openWorldHint: false,
-        idempotentHint: true
-      }
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
     },
     {
       name: "email_search",
@@ -166,25 +169,18 @@ function toolDescriptors() {
         type: "object",
         additionalProperties: false,
         properties: {
-          account: { type: "string", description: "Mailbox selector: configured alias, email address, display name, or configured accountNames entry. Required unless all=true is allowed by policy." },
+          account: { type: "string", description: "Mailbox selector." },
           all: { type: "boolean", description: "Search all enabled accounts only when config policy allows it." },
           query: { type: "string", description: "Provider-specific search query." },
           maxResults: { type: "integer", minimum: 1, maximum: 25 },
-          purpose: { type: "string", description: "Short reason for reading this mailbox." }
+          purpose: { type: "string", description: "Short reason for reading this mailbox." },
         },
-        required: ["purpose"]
+        required: ["purpose"],
       },
       outputSchema: searchOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
-      _meta: {
-        securitySchemes: [{ type: "noauth" }]
-      },
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        openWorldHint: true,
-        idempotentHint: true
-      }
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
     },
     {
       name: "email_get_message",
@@ -194,26 +190,261 @@ function toolDescriptors() {
         type: "object",
         additionalProperties: false,
         properties: {
-          account: { type: "string", description: "Mailbox selector: configured alias, email address, display name, or configured accountNames entry." },
+          account: { type: "string", description: "Mailbox selector." },
           id: { type: "string", description: "Provider message id returned by email_search." },
-          purpose: { type: "string", description: "Short reason for reading this message." }
+          purpose: { type: "string", description: "Short reason for reading this message." },
         },
-        required: ["account", "id", "purpose"]
+        required: ["account", "id", "purpose"],
       },
       outputSchema: messageOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
-      _meta: {
-        securitySchemes: [{ type: "noauth" }]
-      },
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        openWorldHint: true,
-        idempotentHint: true
-      }
-    }
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
+    },
   ];
 }
+
+function labelToolDescriptors() {
+  return [
+    {
+      name: "email_labels_list",
+      title: "List mailbox labels or folders",
+      description: "List labels (Gmail) or folders (Outlook/Graph) for the selected mailbox.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
+    },
+    {
+      name: "email_label_create",
+      title: "Create a label or folder",
+      description: "Create a new label (Gmail) or folder (Outlook/Graph). Requires writeAllowlist policy.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          name: { type: "string", description: "Label or folder name." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "name", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
+    },
+    {
+      name: "email_message_move",
+      title: "Move message to a label or folder",
+      description: "Apply a label (Gmail) or move to a folder (Outlook/Graph). Requires writeAllowlist policy.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          messageId: { type: "string", description: "Provider message id." },
+          labelId: { type: "string", description: "Target label or folder id." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "messageId", "labelId", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
+    },
+    {
+      name: "email_message_remove_inbox",
+      title: "Remove message from inbox",
+      description: "Remove the inbox label (Gmail) or move to Archive folder (Outlook/Graph). Requires writeAllowlist policy.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          messageId: { type: "string", description: "Provider message id." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "messageId", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+    },
+  ];
+}
+
+function orgToolDescriptors() {
+  const orgTools = [
+    { name: "email_mark_read", title: "Mark message as read", desc: "Mark a message as read.", action: "mark read" },
+    { name: "email_mark_unread", title: "Mark message as unread", desc: "Mark a message as unread.", action: "mark unread" },
+    { name: "email_star", title: "Star a message", desc: "Star or flag a message.", action: "star" },
+    { name: "email_unstar", title: "Unstar a message", desc: "Remove star or flag from a message.", action: "unstar" },
+    { name: "email_archive", title: "Archive a message", desc: "Remove from inbox without deleting.", action: "archive" },
+    { name: "email_move_to_review", title: "Move message to review", desc: "Apply review label and remove from inbox.", action: "move to review" },
+    { name: "email_move_to_deletion_candidate", title: "Move message to deletion candidate", desc: "Apply deletion-candidate label and remove from inbox.", action: "move to deletion candidate" },
+  ];
+
+  return orgTools.map((t) => ({
+    name: t.name,
+    title: t.title,
+    description: `${t.desc} Requires writeAllowlist policy.`,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        account: { type: "string", description: "Mailbox selector." },
+        messageId: { type: "string", description: "Provider message id." },
+        purpose: { type: "string", description: "Short reason." },
+      },
+      required: ["account", "messageId", "purpose"],
+    },
+    outputSchema: { type: "object", additionalProperties: true },
+    securitySchemes: [{ type: "noauth" }],
+    _meta: { securitySchemes: [{ type: "noauth" }] },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+  }));
+}
+
+function draftToolDescriptors() {
+  return [
+    {
+      name: "email_draft_create",
+      title: "Create a draft",
+      description: "Create a new draft message. Requires writeAllowlist policy.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          to: { type: "array", items: { type: "string" }, description: "Recipient email addresses." },
+          subject: { type: "string", description: "Draft subject." },
+          body: { type: "string", description: "Plain-text draft body." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
+    },
+    {
+      name: "email_draft_list",
+      title: "List drafts",
+      description: "List drafts in the selected mailbox.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          maxResults: { type: "integer", minimum: 1, maximum: 25 },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
+    },
+    {
+      name: "email_draft_get",
+      title: "Get draft content",
+      description: "Fetch the full content of a single draft.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          id: { type: "string", description: "Draft id from email_draft_list." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "id", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
+    },
+    {
+      name: "email_draft_replace",
+      title: "Replace draft content",
+      description: "Replace the content of an existing draft. Requires writeAllowlist policy.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          id: { type: "string", description: "Draft id." },
+          to: { type: "array", items: { type: "string" }, description: "Recipient email addresses." },
+          subject: { type: "string", description: "Draft subject." },
+          body: { type: "string", description: "Plain-text draft body." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "id", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
+    },
+    {
+      name: "email_draft_delete",
+      title: "Delete a draft",
+      description: "Delete a draft. Requires writeAllowlist policy and explicit confirm=true.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          account: { type: "string", description: "Mailbox selector." },
+          id: { type: "string", description: "Draft id." },
+          confirm: { type: "boolean", description: "Must be true to confirm deletion." },
+          purpose: { type: "string", description: "Short reason." },
+        },
+        required: ["account", "id", "confirm", "purpose"],
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
+    },
+  ];
+}
+
+function auditToolDescriptors() {
+  return [
+    {
+      name: "email_audit_list",
+      title: "List audit trail",
+      description: "Return recent action audit entries. Does not contain secrets or message bodies.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {} },
+      outputSchema: {
+        type: "object",
+        additionalProperties: true,
+        properties: {
+          entries: { type: "array", items: auditEntrySchema() },
+        },
+      },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+    },
+  ];
+}
+
+// ── Output schemas ─────────────────────────────────────────────────────────
 
 function accountsOutputSchema() {
   return {
@@ -221,12 +452,9 @@ function accountsOutputSchema() {
     additionalProperties: false,
     properties: {
       policy: policySchema(),
-      accounts: {
-        type: "array",
-        items: publicAccountSchema()
-      }
+      accounts: { type: "array", items: publicAccountSchema() },
     },
-    required: ["policy", "accounts"]
+    required: ["policy", "accounts"],
   };
 }
 
@@ -246,13 +474,14 @@ function healthOutputSchema() {
             alias: { type: "string" },
             provider: { type: "string" },
             address: { type: "string" },
-            enabled: { type: "boolean" }
+            enabled: { type: "boolean" },
           },
-          required: ["alias", "provider", "address", "enabled"]
-        }
-      }
+          required: ["alias", "provider", "address", "enabled"],
+        },
+      },
+      auditCount: { type: "integer" },
     },
-    required: ["configPath", "policy", "accounts"]
+    required: ["configPath", "policy", "accounts"],
   };
 }
 
@@ -263,12 +492,9 @@ function searchOutputSchema() {
     properties: {
       query: { type: "string" },
       count: { type: "integer" },
-      results: {
-        type: "array",
-        items: messageSummarySchema()
-      }
+      results: { type: "array", items: messageSummarySchema() },
     },
-    required: ["query", "count", "results"]
+    required: ["query", "count", "results"],
   };
 }
 
@@ -279,9 +505,9 @@ function messageOutputSchema() {
       ...messageSummarySchema().properties,
       to: { type: "array", items: { type: "string" } },
       cc: { type: "array", items: { type: "string" } },
-      bodyText: { type: "string" }
+      bodyText: { type: "string" },
     },
-    required: [...messageSummarySchema().required, "to", "cc", "bodyText"]
+    required: [...messageSummarySchema().required, "to", "cc", "bodyText"],
   };
 }
 
@@ -295,7 +521,10 @@ function policySchema() {
       bodyCharLimit: { type: "integer" },
       snippetCharLimit: { type: "integer" },
       allowAllAccountsSearch: { type: "boolean" },
-      requirePurpose: { type: "boolean" }
+      requirePurpose: { type: "boolean" },
+      writeAllowlist: { type: "array", items: { type: "string" } },
+      requiresConfirmation: { type: "boolean" },
+      dryRun: { type: "boolean" },
     },
     required: [
       "defaultMaxResults",
@@ -303,8 +532,8 @@ function policySchema() {
       "bodyCharLimit",
       "snippetCharLimit",
       "allowAllAccountsSearch",
-      "requirePurpose"
-    ]
+      "requirePurpose",
+    ],
   };
 }
 
@@ -317,16 +546,10 @@ function publicAccountSchema() {
       provider: { type: "string" },
       address: { type: "string" },
       displayName: { type: "string" },
-      accountNames: {
-        type: "array",
-        items: { type: "string" }
-      },
-      capabilities: {
-        type: "array",
-        items: { type: "string" }
-      }
+      accountNames: { type: "array", items: { type: "string" } },
+      capabilities: { type: "array", items: { type: "string" } },
     },
-    required: ["alias", "provider", "address", "displayName", "accountNames", "capabilities"]
+    required: ["alias", "provider", "address", "displayName", "accountNames", "capabilities"],
   };
 }
 
@@ -345,30 +568,45 @@ function messageSummarySchema() {
       from: { type: "string" },
       receivedAt: { type: "string" },
       webLink: { type: ["string", "null"] },
-      snippet: { type: "string" }
+      snippet: { type: "string" },
+      isRead: { type: "boolean" },
+      isStarred: { type: "boolean" },
+      isArchived: { type: "boolean" },
+      labels: { type: "array", items: { type: "object" } },
     },
-    required: ["account", "accountAddress", "accountDisplayName", "provider", "id", "threadId", "subject", "from", "receivedAt", "webLink", "snippet"]
+    required: [
+      "account", "accountAddress", "accountDisplayName", "provider",
+      "id", "threadId", "subject", "from", "receivedAt", "webLink", "snippet",
+    ],
   };
 }
 
-function makeResult(id, result) {
+function auditEntrySchema() {
   return {
-    jsonrpc: "2.0",
-    id,
-    result
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      timestamp: { type: "string" },
+      action: { type: "string" },
+      account: { type: "string" },
+      purpose: { type: "string" },
+      targetIds: { type: "array", items: { type: "string" } },
+      dryRun: { type: "boolean" },
+      confirmed: { type: "boolean" },
+      outcome: { type: "string" },
+    },
+    required: ["timestamp", "action", "outcome"],
   };
+}
+
+// ── JSON-RPC helpers ───────────────────────────────────────────────────────
+
+function makeResult(id, result) {
+  return { jsonrpc: "2.0", id, result };
 }
 
 function makeError(id, code, message, data) {
-  return {
-    jsonrpc: "2.0",
-    id,
-    error: {
-      code,
-      message,
-      data
-    }
-  };
+  return { jsonrpc: "2.0", id, error: { code, message, data } };
 }
 
 function writeResponse(id, error) {
