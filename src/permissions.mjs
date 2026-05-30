@@ -146,11 +146,12 @@ export function checkActionPermission(action, globalPerms, accountPerms) {
     };
   }
 
-  const { effective } = resolved;
+  const { effective, inheritedGlobal } = resolved;
   const matchedRules = [];
+  const inherited = inheritedGlobal === true;
 
   // Check deny (highest priority)
-  if (globalPerms.deniedActions.includes(action)) {
+  if (inherited && globalPerms.deniedActions.includes(action)) {
     matchedRules.push({ scope: "global", level: "deny", action });
   }
   if (accountPerms && accountPerms.deniedActions.includes(action)) {
@@ -158,7 +159,7 @@ export function checkActionPermission(action, globalPerms, accountPerms) {
   }
   if (effective.deniedActions.includes(action)) {
     const sources = [];
-    if (globalPerms.deniedActions.includes(action)) sources.push("global");
+    if (inherited && globalPerms.deniedActions.includes(action)) sources.push("global");
     if (accountPerms && accountPerms.deniedActions.includes(action)) sources.push("account");
     return {
       decision: "DENY",
@@ -169,7 +170,7 @@ export function checkActionPermission(action, globalPerms, accountPerms) {
   }
 
   // Check confirm
-  if (globalPerms.confirmationRequired.includes(action)) {
+  if (inherited && globalPerms.confirmationRequired.includes(action)) {
     matchedRules.push({ scope: "global", level: "confirm", action });
   }
   if (accountPerms && accountPerms.confirmationRequired.includes(action)) {
@@ -177,7 +178,7 @@ export function checkActionPermission(action, globalPerms, accountPerms) {
   }
   if (effective.confirmationRequired.includes(action)) {
     const sources = [];
-    if (globalPerms.confirmationRequired.includes(action)) sources.push("global");
+    if (inherited && globalPerms.confirmationRequired.includes(action)) sources.push("global");
     if (accountPerms && accountPerms.confirmationRequired.includes(action)) sources.push("account");
     return {
       decision: "CONFIRM",
@@ -188,7 +189,7 @@ export function checkActionPermission(action, globalPerms, accountPerms) {
   }
 
   // Check allow
-  if (globalPerms.allowedActions.includes(action)) {
+  if (inherited && globalPerms.allowedActions.includes(action)) {
     matchedRules.push({ scope: "global", level: "allow", action });
   }
   if (accountPerms && accountPerms.allowedActions.includes(action)) {
@@ -196,7 +197,7 @@ export function checkActionPermission(action, globalPerms, accountPerms) {
   }
   if (effective.allowedActions.includes(action)) {
     const sources = [];
-    if (globalPerms.allowedActions.includes(action)) sources.push("global");
+    if (inherited && globalPerms.allowedActions.includes(action)) sources.push("global");
     if (accountPerms && accountPerms.allowedActions.includes(action)) sources.push("account");
     return {
       decision: "ALLOW",

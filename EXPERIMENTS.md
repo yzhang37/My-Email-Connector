@@ -267,3 +267,37 @@ Result:
   boundary in `PLAN.md` by proposing future send/trash tools and rejecting a
   hard forbidden layer, while the accepted product boundary says
   send/delete/trash/raw remain permanently forbidden.
+
+## 2026-05-30 - Eight-Item Permissions Status Recheck
+
+Context:
+
+- User asked which of the previously listed eight permissions-management drift
+  items are fixed now.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and
+  `Per-Account Permissions Plan.md`.
+- Inspected current HEAD after commits `939c301`, `f7aa775`, and `9482793`,
+  focusing on `src/policy.mjs`, `src/config.mjs`, `src/core.mjs`,
+  `src/actions.mjs`, `src/permissions.mjs`, `src/permissions-cli.mjs`,
+  `src/pending-actions.mjs`, `src/gmail-setup.mjs`, providers, and example
+  config.
+
+Observation path and harness side effects:
+
+- This pass used source inspection only. No automated test suite was run because
+  current global-permissions first-run logic can invoke macOS Keychain writes
+  through `security`, and the question was a state audit rather than a code
+  completion claim.
+
+Result:
+
+- Fully fixed: none of the eight broad items are fully closed end-to-end.
+- Substantially/partially fixed: per-account mandatory model, global secure
+  store enforcement, local account permission warning, static scope recording,
+  and selected audit gaps.
+- Still open: product boundary conflict for send/trash, promote-to-secure-store
+  and secure admin writes, raw draft content in pending actions, comprehensive
+  audit coverage, and inheritGlobal=false structured-source reporting.
