@@ -111,6 +111,12 @@ async function callTool(connector, params) {
 
     // Audit
     email_audit_list: () => toolResult(connector.listAudit()),
+
+    // Emergency Stop & status
+    email_emergency_stop_enable: () =>
+      toolResult(connector.enableEmergencyStop({ reason: args.reason })),
+    email_connector_status: () =>
+      toolResult(connector.connectorStatus()),
   };
 
   if (routes[name]) {
@@ -136,6 +142,7 @@ function allToolDescriptors() {
     ...orgToolDescriptors(),
     ...draftToolDescriptors(),
     ...auditToolDescriptors(),
+    ...emergencyToolDescriptors(),
   ];
 }
 
@@ -437,6 +444,37 @@ function auditToolDescriptors() {
           entries: { type: "array", items: auditEntrySchema() },
         },
       },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+    },
+  ];
+}
+
+function emergencyToolDescriptors() {
+  return [
+    {
+      name: "email_emergency_stop_enable",
+      title: "Enable Emergency Stop",
+      description: "Enable the connector-level Emergency Stop. This blocks ALL mailbox commands until a local administrator manually disables it. This is a one-way safety latch — it can be enabled via MCP but cannot be disabled via MCP.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          reason: { type: "string", description: "Reason for enabling Emergency Stop." },
+        },
+      },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }],
+      _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
+    },
+    {
+      name: "email_connector_status",
+      title: "Connector status",
+      description: "Return connector status including Emergency Stop state. This is a read-only diagnostic endpoint that works even when Emergency Stop is enabled.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {} },
+      outputSchema: { type: "object", additionalProperties: true },
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },

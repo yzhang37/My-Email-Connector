@@ -10,6 +10,7 @@ import { createProvider } from "./providers/index.mjs";
 import { SecretResolver, publicSecretRef } from "./secrets.mjs";
 import { actionWrapper } from "./actions.mjs";
 import { sharedAuditor } from "./audit.mjs";
+import { assertNotEmergencyStopped, emergencyStopStatus, enableEmergencyStop, disableEmergencyStop } from "./emergency-stop.mjs";
 
 export function createConnector(options = {}) {
   const config = options.config || loadConfig(options.configPath);
@@ -28,6 +29,10 @@ export function createConnector(options = {}) {
     return providerCache.get(key);
   }
 
+  function guard(methodName) {
+    assertNotEmergencyStopped(methodName);
+  }
+
   function wrap({ action, account, purpose }) {
     return actionWrapper({
       action,
@@ -44,6 +49,7 @@ export function createConnector(options = {}) {
     // ── Existing ────────────────────────────────────────────────────────
 
     listAccounts() {
+      guard("email_accounts_list");
       return {
         policy: publicPolicy(config.policy),
         accounts: listPublicAccounts(config),
@@ -51,6 +57,7 @@ export function createConnector(options = {}) {
     },
 
     health() {
+      guard("email_health_check");
       return {
         configPath: config.path || null,
         policy: publicPolicy(config.policy),
@@ -60,6 +67,7 @@ export function createConnector(options = {}) {
     },
 
     async search(input) {
+      guard("email_search");
       requirePurpose(input.purpose, config.policy);
       assertExplicitAccount(input, config);
       const maxResults = clampMaxResults(input.maxResults, config.policy);
@@ -88,6 +96,7 @@ export function createConnector(options = {}) {
     },
 
     async getMessage(input) {
+      guard("email_get_message");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       return provider.getMessage({ id: input.id });
@@ -243,6 +252,29 @@ export function createConnector(options = {}) {
 
     listAudit() {
       return { entries: sharedAuditor().list() };
+    },
+
+    // ── Emergency Stop ─────────────────────────────────────────────────
+
+    connectorStatus() {
+      return {
+        emergencyStop: emergencyStopStatus(),
+        configPath: config.path || null,
+        accounts: config.accounts.map((a) => ({
+          accountId: a.accountId,
+          address: a.address,
+          enabled: a.enabled,
+          hasPermissions: a.permissions !== null,
+        })),
+      };
+    },
+
+    enableEmergencyStop({ reason } = {}) {
+      return enableEmergencyStop({ reason });
+    },
+
+    disableEmergencyStop() {
+      return disableEmergencyStop();
     },
   };
 }

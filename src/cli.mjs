@@ -17,10 +17,60 @@ export async function runCli(argv) {
     return;
   }
 
+  // Emergency Stop — handle before parseArgs rejects positional args
+  if (command === "emergency-stop") {
+    const sub = rest[0];
+    const reasonIdx = rest.indexOf("--reason");
+    const reason = reasonIdx >= 0 ? rest[reasonIdx + 1] : undefined;
+    const configIdx = rest.indexOf("--config");
+    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
+    const conn = createConnector({ configPath });
+    if (sub === "enable") {
+      printJson(conn.enableEmergencyStop({ reason, enabledBy: "cli" }));
+    } else if (sub === "disable") {
+      printJson(conn.disableEmergencyStop());
+    } else {
+      printJson(conn.connectorStatus());
+    }
+    return;
+  }
+
+  if (command === "status") {
+    const configIdx = rest.indexOf("--config");
+    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
+    const conn = createConnector({ configPath });
+    printJson(conn.connectorStatus());
+    return;
+  }
+
   const options = parseArgs(rest);
 
   if (command === "mcp") {
     await startMcpServer({ configPath: options.config });
+    return;
+  }
+
+  // Emergency Stop — handle subcommands before parseArgs rejects positional args
+  if (command === "emergency-stop") {
+    const sub = rest[0];
+    const reasonIdx = rest.indexOf("--reason");
+    const reason = reasonIdx >= 0 ? rest[reasonIdx + 1] : undefined;
+    const configIdx = rest.indexOf("--config");
+    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
+    const connector = createConnector({ configPath });
+    if (sub === "enable") {
+      printJson(connector.enableEmergencyStop({ reason, enabledBy: "cli" }));
+    } else if (sub === "disable") {
+      printJson(connector.disableEmergencyStop());
+    } else {
+      printJson(connector.connectorStatus());
+    }
+    return;
+  }
+
+  if (command === "status") {
+    const connector = createConnector({ configPath: options.config });
+    printJson(connector.connectorStatus());
     return;
   }
 
@@ -230,6 +280,11 @@ Drafts:
 
 Audit:
   email-connector audit [--config path]
+
+Emergency Stop (admin CLI):
+  email-connector emergency-stop enable [--reason text] [--config path]
+  email-connector emergency-stop disable [--config path]
+  email-connector status [--config path]
 
 Defaults:
   config path: EMAIL_CONNECTOR_CONFIG or ~/.email-connector/accounts.json

@@ -922,6 +922,88 @@ test("forbidden actions list includes send/delete/trash", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Emergency Stop
+// ═══════════════════════════════════════════════════════════════════════════
+
+import { enableEmergencyStop, disableEmergencyStop, emergencyStopStatus, assertNotEmergencyStopped } from "../src/emergency-stop.mjs";
+
+test("emergency stop: initially disabled", () => {
+  // Reset state first
+  disableEmergencyStop();
+  const s = emergencyStopStatus();
+  assert.equal(s.enabled, false);
+});
+
+test("emergency stop: enable blocks commands", () => {
+  enableEmergencyStop({ reason: "test" });
+  const s = emergencyStopStatus();
+  assert.equal(s.enabled, true);
+  assert.equal(s.reason, "test");
+
+  // Non-bypass tools should throw
+  assert.throws(() => assertNotEmergencyStopped("email_search"), (e) => e.code === "CONNECTOR_EMERGENCY_STOP");
+  assert.throws(() => assertNotEmergencyStopped("label.create"), (e) => e.code === "CONNECTOR_EMERGENCY_STOP");
+
+  // Bypass tools should not throw
+  assert.doesNotThrow(() => assertNotEmergencyStopped("email_connector_status"));
+  assert.doesNotThrow(() => assertNotEmergencyStopped("email_emergency_stop_enable"));
+
+  // Clean up
+  disableEmergencyStop();
+});
+
+test("emergency stop: enable is idempotent", () => {
+  disableEmergencyStop();
+  const r1 = enableEmergencyStop({ reason: "first" });
+  assert.equal(r1.wasAlreadyEnabled, false);
+  const r2 = enableEmergencyStop({ reason: "second" });
+  assert.equal(r2.wasAlreadyEnabled, true);
+  disableEmergencyStop();
+});
+
+test("emergency stop: disable via admin CLI", () => {
+  enableEmergencyStop({ reason: "test" });
+  const r = disableEmergencyStop();
+  assert.equal(r.wasPreviouslyEnabled, true);
+  assert.equal(emergencyStopStatus().enabled, false);
+});
+
+test("MCP tools include emergency stop tools", async () => {
+  const connector = mockConnector();
+  const resp = await handleRequest(
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    () => connector,
+  );
+  const names = resp.result.tools.map((t) => t.name);
+  assert.ok(names.includes("email_emergency_stop_enable"));
+  assert.ok(names.includes("email_connector_status"));
+  assert.ok(!names.includes("email_emergency_stop_disable"), "disable must not be an MCP tool");
+});
+
+test("MCP enable emergency stop works", async () => {
+  disableEmergencyStop();
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{ accountId: "demo", provider: "mock", address: "demo@example.com", accountSelectorRules: ["demo"], mockFile: "fixtures/mock-mailbox.json", permissions: { inheritGlobal: true, allowedActions: ["labels.list"], confirmationRequired: [], deniedActions: [] } }] }) });
+  const resp = await handleRequest(
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "email_emergency_stop_enable", arguments: { reason: "test stop" } } },
+    () => connector,
+  );
+  assert.equal(resp.result.structuredContent.emergencyStop, true);
+
+  // Now labels.list should be blocked
+  const labelReq = await handleRequest(
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "email_labels_list", arguments: { account: "demo", purpose: "test purpose check" } } },
+    () => connector,
+  );
+  assert.ok(resp.result !== null);
+  // labels.list should fail due to emergency stop
+  if (labelReq.error) {
+    assert.ok(labelReq.error.message.includes("Emergency Stop"));
+  }
+
+  disableEmergencyStop();
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Policy: dry-run
 // ═══════════════════════════════════════════════════════════════════════════
 

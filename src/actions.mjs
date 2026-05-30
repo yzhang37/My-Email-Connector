@@ -1,4 +1,5 @@
 import { ConnectorError, toSafeError } from "./errors.mjs";
+import { assertNotEmergencyStopped } from "./emergency-stop.mjs";
 import { sharedAuditor } from "./audit.mjs";
 import {
   assertWriteAllowed,
@@ -15,6 +16,9 @@ export function actionWrapper({ action, accountAddress, purpose, policy, account
   return {
     async run(idsOrNull, fn) {
       const targetIds = normalizeIds(idsOrNull);
+
+      // Emergency stop gate
+      assertNotEmergencyStopped(action);
 
       // Policy gate
       assertWriteAllowed(action, policy, accountPermissions);
