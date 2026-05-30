@@ -9,8 +9,8 @@
 | 1 | 权限模型基础 (permissions.mjs) | ✅ 完成 | 12 新, 76 总 全过 |
 | 2 | Emergency Stop + connector_status | ✅ 完成 | 6 新, 82 总 全过, live smoke |
 | 3 | 结构化输出集成到 actions.mjs | 进行中 | — |
-| 4 | CONFIRMATION_REQUIRED + pendingActionId | 未开始 | — |
-| 5 | Provider scope check | 未开始 | — |
+| 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
+| 5 | Provider scope check | 进行中 | — |
 | 6 | Admin CLI: show/evaluate/set/unset | 未开始 | — |
 | 7 | promote-to-secure-store | 未开始 | — |
 | 8 | 新 MCP tools (send/trash 等) | 未开始 | — |

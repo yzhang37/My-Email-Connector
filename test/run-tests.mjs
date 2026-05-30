@@ -968,6 +968,39 @@ test("emergency stop: disable via admin CLI", () => {
   assert.equal(emergencyStopStatus().enabled, false);
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Provider scope check
+// ═══════════════════════════════════════════════════════════════════════════
+
+import { checkProviderScope } from "../src/scope-check.mjs";
+
+test("scope check: mock provider allows all", () => {
+  const r = checkProviderScope("message.send", "mock");
+  assert.equal(r.ok, true);
+});
+
+test("scope check: gmail.readonly allows search", () => {
+  const r = checkProviderScope("message.search", "gmail", [
+    "https://www.googleapis.com/auth/gmail.readonly",
+  ]);
+  assert.equal(r.ok, true);
+});
+
+test("scope check: gmail.readonly denies send", () => {
+  const r = checkProviderScope("message.send", "gmail", [
+    "https://www.googleapis.com/auth/gmail.readonly",
+  ]);
+  assert.equal(r.ok, false);
+  assert.equal(r.error.errorCode, "PROVIDER_SCOPE_MISSING");
+});
+
+test("scope check: gmail.modify covers readonly actions", () => {
+  const r = checkProviderScope("message.search", "gmail", [
+    "https://www.googleapis.com/auth/gmail.modify",
+  ]);
+  assert.equal(r.ok, true);
+});
+
 test("MCP tools include emergency stop tools", async () => {
   const connector = mockConnector();
   const resp = await handleRequest(
