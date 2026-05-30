@@ -48,6 +48,21 @@ export function createConnector(options = {}) {
     return warnings;
   }
 
+  function auditGateFailure(action, accountAddr, purpose, targetIds, error) {
+    try {
+      sharedAuditor().record({
+        action,
+        account: accountAddr || "unknown",
+        purpose: purpose || "",
+        targetIds: targetIds || [],
+        dryRun: false,
+        confirmed: true,
+        outcome: "error",
+        error: toSafeError(error),
+      });
+    } catch { /* audit failure shouldn't break execution */ }
+  }
+
   function wrap({ action, account, purpose, confirm = false, pendingParams = {} }) {
     // CONFIG_ERROR if permissionsRef is set but secure store is broken
     if (account.permissionsSource === "secureStore-broken") {
@@ -98,6 +113,7 @@ export function createConnector(options = {}) {
       guard("email_search");
       requirePurpose(input.purpose, config.policy);
       assertExplicitAccount(input, config);
+      try {
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
@@ -190,11 +206,16 @@ export function createConnector(options = {}) {
         results: results.slice(0, maxResults),
         warnings: searchWarnings.length ? searchWarnings : undefined,
       };
+      } catch (error) {
+        auditGateFailure("message.search", input.account || "all", input.purpose, [], error);
+        throw error;
+      }
     },
 
     async getMessage(input) {
       guard("email_get_message");
       requirePurpose(input.purpose, config.policy);
+      try {
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
@@ -261,6 +282,10 @@ export function createConnector(options = {}) {
       }
 
       return result;
+      } catch (error) {
+        auditGateFailure("message.get", input.account || "unknown", input.purpose, [input.id], error);
+        throw error;
+      }
     },
 
     // ── Labels / Folders ────────────────────────────────────────────────
