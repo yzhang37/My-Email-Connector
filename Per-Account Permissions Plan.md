@@ -12,7 +12,7 @@
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
 | 5 | Provider scope check | ✅ 完成 | Gmail scope map, 4 测试 |
 | 6 | Admin CLI: show/evaluate/set/unset | ✅ 完成 | 读写 accounts.json, 86 测试 |
-| 7 | promote-to-secure-store | 待定 | 需 Keychain 集成 |
+| 7 | promote-to-secure-store | 未实现 | 需 Keychain 集成 |
 | 8 | 新 MCP tools (send/trash 等) | 待定 | 需 provider 实现 |
 
 ## 核心模型
@@ -308,8 +308,48 @@ message: "This account inherits global permissions, but message.send is not conf
 
 确认不是拒绝。需要返回 plan 和 pendingActionId，等二次确认。
 
-**pendingActionId 必须绑定不可篡改的操作内容：** accountId、action、targetIds、
-recipient/to/cc/bcc、subject/body hash、createdAt、expiresAt、purpose。
+**pendingActionId 必须绑定不可篡改的操作内容，但绑定层和执行层要分开。**
+
+`boundContent` 是可展示、可审计的确认绑定层。它只能包含安全元数据和 hash：
+
+- `accountId`
+- `action`
+- `targetIds`
+- `recipientHash` / `toHash` / `ccHash` / `bccHash`
+- `subjectHash`
+- `bodyHash`
+- `createdAt`
+- `expiresAt`
+- `purpose`
+
+`boundContent` 可以返回给 MCP/CLI、放进 `plan`、写入 audit，或用于确认时的
+不可篡改校验。它不能包含 draft subject/body/recipient 原文，也不能包含任何仅为
+provider 执行所需的敏感原始参数。
+
+`executionPayload` 是私有执行层。它保存 provider 真正执行动作所需的原文参数，
+例如 `to`、`cc`、`bcc`、`subject`、`body`。它必须满足：
+
+- 只存在当前进程内存中；
+- 不返回给 MCP/CLI；
+- 不进入 `plan`、`safeDetails`、audit、日志、fixture、配置文件；
+- 不写入 pending-action 持久化存储；
+- TTL 到期删除；
+- confirm 成功、confirm 失败、取消、过期、进程退出后删除；
+- single-use，一次确认流程结束后不能再次使用。
+
+Hash 只做完整性绑定，不做保密。`bodyHash` 可以证明“确认时绑定的是同一份
+body”，但不能还原 body。因此如果 confirm API 只接收 `pendingActionId`，connector
+必须短暂保存 `executionPayload`，否则无法调用 `provider.createDraft({ to,
+subject, body })`。如果不想保存原文，confirm API 就必须重新提交完整原文，并和
+`boundContent` 里的 hash 比对后再执行。
+
+如果以后 pending action 要持久化到文件、数据库或 secure store，必须二选一：
+
+- `executionPayload` 不持久化，confirm 时重新提交原文并校验 hash；
+- 或者新增单独的 encrypted-at-rest 设计：使用 Keychain/KMS 类 secure store 保护
+  wrapping key 或 data key，用 authenticated metadata 绑定 `accountId`、`action`、
+  `pendingActionId`、hash、`expiresAt` 等上下文。
+
 **single-use**：确认后立即失效，不能重复使用。
 **过期即失效**：超过 expiresAt 的 pendingActionId 作废。
 
@@ -321,8 +361,10 @@ confirm pending action
 → account still valid
 → permission resolver again
 → provider scope/capability check again
-→ pendingActionId bound content match
+→ pendingActionId boundContent hash/metadata match
+→ load private executionPayload
 → execute
+→ destroy executionPayload and pending action
 ```
 
 **确认命令：** `email_pending_action_confirm(pendingActionId)`。
@@ -338,8 +380,31 @@ confirm pending action
 | `effectiveDecision` | CONFIRM |
 | `decisionSources` | `["account"]` / `["global"]` |
 | `pendingActionId` | 待确认的操作 ID（绑定操作内容） |
-| `plan` | { action, accountId, targetIds, ... } |
+| `plan` | { action, accountId, targetIds, hashes, ... }，只含安全元数据和 hash，不含 raw body/subject/recipient |
 | `message` | 人类可读原因 |
+
+## 剩余已知缺口
+
+不要把下面这些都包装成"低风险 caveat"。它们的级别不同：
+
+1. `promote-to-secure-store` 未实现。
+   这是 Phase 7 的真实缺口，因为 secure store 是目标权限边界的一部分。本地 JSON
+   权限可以作为 bootstrap 或临时开发路径，但不能被描述成最终权限管理完成。
+
+2. Warning 输出不统一。
+   当前部分路径返回 `warnings`，部分 read 路径挂在 `_warnings`。这不影响 allow/deny
+   决策，但影响 MCP/CLI 调用方稳定解析，应统一成一个公开字段。
+
+3. Scope check 是配置态 preflight，不是实授 token scope 证明。
+   当前检查依赖账号配置里的 `oauth.scope`。这可以防止"配置上明显缺 scope"的情况，
+   但不能证明 live token 实际授予了这些 scope。文档和状态报告里必须叫
+   "configured-scope preflight"，不能叫"actual granted-scope verification"。
+
+4. Audit 覆盖范围还没有最终收口。
+   `listAccounts`、`health`、`connectorStatus` 目前不写 audit。它们不读取邮件正文，
+   也不修改邮箱，所以风险比 search/get/write 低；但如果产品目标仍然写成"every
+   command/every action 都审计"，那这就是未完成项。要么实现审计，要么先把目标改成
+   "mailbox access and mutation actions are audited"，并明确诊断端点是否排除。
 
 ### CONFIG_ERROR
 

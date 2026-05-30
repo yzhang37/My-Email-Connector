@@ -10,6 +10,7 @@ import {
   permissionsUnset,
   permissionsReset,
   permissionsRepair,
+  promoteToSecureStore,
 } from "./permissions-cli.mjs";
 
 export async function runCli(argv) {
@@ -303,8 +304,11 @@ async function handlePermissions(argv) {
       case "repair":
         printJson(permissionsRepair(configPath, { accountId: targetId }));
         break;
+      case "promote-to-secure-store":
+        printJson(promoteToSecureStore(configPath));
+        break;
       default:
-        printJson({ error: `Unknown permissions subcommand: ${sub}. Use show, evaluate, set, unset, reset, or repair.` });
+        printJson({ error: `Unknown permissions subcommand: ${sub}. Use show, evaluate, set, unset, reset, repair, or promote-to-secure-store.` });
     }
   } catch (error) {
     console.error(`email-connector: ${error.message}`);

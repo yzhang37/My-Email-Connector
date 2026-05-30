@@ -99,6 +99,17 @@ Hard principles:
 - Write actions require explicit account selection, explicit target ids, a
   purpose, and policy allowlist approval. They support dry-run and
   requires-confirmation behavior before state changes.
+- Pending confirmations use two distinct layers: safe confirmation binding and
+  private execution payload. The confirmation binding stores only metadata and
+  hashes, such as `accountId`, `action`, target ids, recipient hashes,
+  `subjectHash`, and `bodyHash`. The execution payload stores the raw provider
+  parameters needed to run the action, such as draft recipients, subject, and
+  body, but only in private process memory. Raw execution payloads must not be
+  returned through MCP/CLI, included in `plan` or audit records, written to
+  config, logs, fixtures, or pending-action persistence, or exposed as safe
+  details. They are TTL-bound and single-use, and must be deleted after confirm
+  success, confirm failure, expiry, cancellation, or process exit. Hashes
+  provide integrity binding, not confidentiality.
 - Forbidden actions (send, delete, trash, forward, reply, replyAll, raw
   requests) do not exist as MCP tools, CLI commands, provider operations, or
   raw passthrough escape hatches.
@@ -140,6 +151,13 @@ Hard principles:
   `writeAllowlist` to execute.
 - Action dispatch: `src/actions.mjs` wraps every action with policy gate
   (allowlist, forbidden, dryRun, confirmation) and audit recording.
+- Pending action design follows the same minimum-plaintext-exposure principle
+  used by local secret-handling systems: plaintext may exist only when required
+  for execution, for the shortest practical lifetime, and outside observable
+  outputs. If pending actions are ever persisted, raw execution payloads require
+  a separate encrypted-at-rest design with authenticated metadata binding, or
+  the confirm call must resubmit the raw content and compare it with the stored
+  hashes before execution.
 - Audit: `src/audit.mjs` provides an in-memory trail with timestamp, action,
   account, purpose, target ids, dry-run/confirmation, and outcome.
 - MCP and CLI surfaces are derived from named connector capabilities, not from
@@ -179,15 +197,35 @@ Hard principles:
 
 ## Current Work
 
-- No open implementation task in this area. Use `npm run test:samples` for the
-  pre-set tokenizer/matcher sample cases and `npm run validate` for full
-  regression coverage.
+- Open implementation work remains in permissions management. Do not report the
+  permissions system as fully complete until these items are either fixed or
+  explicitly re-scoped by a product decision:
+  - `permissions promote-to-secure-store` is still not implemented. This is a
+    real Phase 7 gap, not just a caveat, because the plan says secure-store
+    permissions are the target operator boundary.
+  - Warning output shape is inconsistent (`warnings` in some command results,
+    `_warnings` in some read results). This does not change permission
+    decisions, but it is a public-output consistency bug.
+  - Provider scope checks are config-declared scope preflight checks, not proof
+    of the live token's actually granted scopes. This is acceptable only when
+    documented as a local preflight; live granted-scope verification remains
+    separate work.
+  - `listAccounts`, `health`, and `connectorStatus` are not audit-recorded.
+    If the product target remains "every command/every action is audited", this
+    is an implementation gap. If the target is narrowed to "mailbox access and
+    mutation actions are audited", update this document first and say that
+    diagnostic endpoints are intentionally excluded.
+- Use `npm run test:samples` for the pre-set tokenizer/matcher sample cases and
+  `npm run validate` for full regression coverage.
 
 ## Risks And Open Questions
 
 - Live Gmail and Microsoft Graph write operations have not been validated with
   real OAuth setup. Provider adapter code follows documented APIs but live
   testing remains pending.
+- Current pending-action implementation must stay aligned with the two-layer
+  design above. Raw draft content must not live inside the safe confirmation
+  binding returned to callers or written into audit data.
 - Audit log is in-memory only. Storage location, retention, format, and
   append-only guarantees are not yet decided for production use.
 - Confirmation UX for MCP and CLI calls uses simple `confirm=true` flag rather

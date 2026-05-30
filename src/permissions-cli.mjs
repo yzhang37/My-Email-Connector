@@ -233,3 +233,55 @@ function uniqAppend(existing, additions) {
   for (const a of additions) set.add(a);
   return [...set];
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// promote-to-secure-store: migrate inline permissions to Keychain
+// ═══════════════════════════════════════════════════════════════════════════
+
+import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
+
+const GLOBAL_SERVICE = "email-connector.permissions.global";
+
+export function promoteToSecureStore(configPath) {
+  const { raw, resolvedPath } = readRawConfig(configPath);
+  const results = [];
+
+  // 1. Promote global permissions
+  if (raw.policy?.permissions && !raw.policy.permissionsRef) {
+    const wrote = writeSecureStore(GLOBAL_SERVICE, "global", raw.policy.permissions);
+    if (!wrote) {
+      return { ok: false, errorCode: "MIGRATION_FAILED", message: "Failed to write global permissions to secure store." };
+    }
+    const verify = readSecureStore(GLOBAL_SERVICE, "global");
+    if (!verify.ok) {
+      return { ok: false, errorCode: "MIGRATION_FAILED", message: "Failed to verify global permissions in secure store." };
+    }
+    raw.policy.permissionsRef = { type: "macos-keychain", service: GLOBAL_SERVICE, account: "global" };
+    delete raw.policy.permissions;
+    results.push({ scope: "global", service: GLOBAL_SERVICE });
+  }
+
+  // 2. Promote each account's permissions
+  if (raw.accounts) {
+    for (const acct of raw.accounts) {
+      if (!acct.permissions || acct.permissionsRef) continue;
+      const service = `email-connector.permissions.account.${acct.accountId}`;
+      const wrote = writeSecureStore(service, acct.address || acct.accountId, acct.permissions);
+      if (!wrote) {
+        return { ok: false, errorCode: "MIGRATION_FAILED", message: `Failed to write permissions for ${acct.accountId} to secure store.` };
+      }
+      const verify = readSecureStore(service, acct.address || acct.accountId);
+      if (!verify.ok) {
+        return { ok: false, errorCode: "MIGRATION_FAILED", message: `Failed to verify permissions for ${acct.accountId} in secure store.` };
+      }
+      acct.permissionsRef = { type: "macos-keychain", service, account: acct.address || acct.accountId };
+      delete acct.permissions;
+      results.push({ scope: "account", accountId: acct.accountId, service });
+    }
+  }
+
+  // 3. Write config last (transaction-safe: Keychain first, config last)
+  writeRawConfig(configPath, raw);
+
+  return { ok: true, migrated: results, message: "Permissions promoted to secure store. You may inspect them in Keychain Access." };
+}
