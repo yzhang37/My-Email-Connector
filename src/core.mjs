@@ -501,7 +501,8 @@ export function createConnector(options = {}) {
       // Execute the original action
       const { action, targetIds } = entry;
       try {
-        const execResult = await executeAction(action, account, targetIds, { secretResolver, config, boundContent: entry.boundContent });
+        const provEntry = providerFor(entry.accountId);
+        const execResult = await executeAction(action, account, targetIds, provEntry.provider, entry.boundContent, config);
 
         // Audit
         sharedAuditor().record({
@@ -578,8 +579,7 @@ export function safeResult(fn) {
 
 // ── Pending action execution helper ───────────────────────────────────
 
-async function executeAction(action, account, targetIds, { secretResolver, config, boundContent = {} }) {
-  const provider = createProvider(account, { secretResolver, policy: config.policy });
+async function executeAction(action, account, targetIds, provider, boundContent = {}, config) {
   const id = targetIds.length ? targetIds[0] : undefined;
 
   switch (action) {
