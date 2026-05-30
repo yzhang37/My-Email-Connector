@@ -147,6 +147,10 @@ function normalizeAccount(account, accountIds, baseDir) {
         permissions = null;
         permissionsSource = "secureStore-broken";
       }
+    } else {
+      // Unknown permissionsRef type → fail closed.
+      permissions = null;
+      permissionsSource = "secureStore-broken";
     }
   } else if (account.permissions) {
     // Inline permissions from local config.

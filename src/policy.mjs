@@ -91,6 +91,10 @@ export function mergePolicy(policy = {}) {
         merged.permissions = normalizeGlobalPermissions({});
         merged._permissionsSource = "secureStore-broken";
       }
+    } else {
+      // Unknown permissionsRef type → fail closed.
+      merged.permissions = normalizeGlobalPermissions({});
+      merged._permissionsSource = "secureStore-broken";
     }
   } else {
     // Fallback: inline permissions or default.
