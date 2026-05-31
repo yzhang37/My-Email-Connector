@@ -2146,3 +2146,13 @@ Result:
 观察路径和工具副作用：静态源码/文档读取、Markdown 编辑、`rg`/`git diff --check` 检查和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：`HIGH_RISK_ACTION_TODO.md` 现在没有 `[x]` 完成项，只保留 confirm-time `PERMISSION_DENIED` audit、missing-permissions `CONFIG_ERROR` audit、provider capability pre-run audit、absent-provider-method replyAll 测试、Gmail/Graph provider 语义/live validation、secure-store 写失败直接 fake 注入测试和 `accountPolicyAllowedActions` 产品决策等打开项；`PLAN.md` 承接真正完成的高风险 action 状态；`git diff --check` 通过，`npm run validate` 通过 132 个离线测试。
+
+## 2026-05-31 - Warning 输出契约闭环
+
+背景：用户要求把 warning output schema 未声明和 `INSECURE_LOCAL_PERMISSION_STORE` warning builder 重复这两个问题一起修掉，并用 unit tests 防止重复写。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md` 和近期 `EXPERIMENTS.md`；新增 `src/warnings.mjs` 作为共享 warning builder；让 `src/core.mjs` 和 `src/actions.mjs` 只调用共享 helper，不再手写 warning code/message；在 `src/mcp-server.mjs` 的 warning-capable output schema 中声明可选顶层 `warnings`，包括 search/get message 和 permission-gated open output schema；在 `test/run-tests.mjs` 中新增共享 builder 去重测试和 MCP schema 声明测试；同步更新 `PLAN.md`、`REPOSITORY_DRIFT_TODO.md`、`RESOURCE_WARNING.md` 和 `Per-Account Permissions Plan.md` 中直接描述 warning 缺口的状态。
+
+观察路径和工具副作用：静态源码/文档读取、Markdown 和源码编辑、定向离线测试、`npm run validate` 和 `git diff --check`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：warning 公开字段统一为顶层 `warnings`；MCP warning-capable output schema 已声明该字段；`INSECURE_LOCAL_PERMISSION_STORE` 只由 `src/warnings.mjs` 生成，单测扫描 `src/core.mjs` 和 `src/actions.mjs` 防止重复手写；定向 warning/schema 测试通过 4 个，`npm run validate` 通过 134 个离线测试，`git diff --check` 通过。

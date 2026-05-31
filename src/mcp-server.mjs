@@ -239,7 +239,7 @@ function labelToolDescriptors() {
         },
         required: ["account", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
@@ -258,7 +258,7 @@ function labelToolDescriptors() {
         },
         required: ["account", "name", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
@@ -278,7 +278,7 @@ function labelToolDescriptors() {
         },
         required: ["account", "messageId", "labelId", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
@@ -297,7 +297,7 @@ function labelToolDescriptors() {
         },
         required: ["account", "messageId", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true },
@@ -330,7 +330,7 @@ function orgToolDescriptors() {
       },
       required: ["account", "messageId", "purpose"],
     },
-    outputSchema: { type: "object", additionalProperties: true },
+    outputSchema: permissionedOutputSchema(),
     securitySchemes: [{ type: "noauth" }],
     _meta: { securitySchemes: [{ type: "noauth" }] },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true },
@@ -355,7 +355,7 @@ function draftToolDescriptors() {
         },
         required: ["account", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
@@ -374,7 +374,7 @@ function draftToolDescriptors() {
         },
         required: ["account", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
@@ -393,7 +393,7 @@ function draftToolDescriptors() {
         },
         required: ["account", "id", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true },
@@ -415,7 +415,7 @@ function draftToolDescriptors() {
         },
         required: ["account", "id", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
@@ -435,7 +435,7 @@ function draftToolDescriptors() {
         },
         required: ["account", "id", "confirm", "purpose"],
       },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }],
       _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
@@ -485,7 +485,7 @@ function sendTrashToolDescriptors() {
       name: "email_send", title: "Send email",
       description: "Send an email message. Requires message.send in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "to", "subject", "body", "purpose"], properties: { account: { type: "string" }, to: { type: "array", items: { type: "string" } }, subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" } } },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
     },
@@ -493,7 +493,7 @@ function sendTrashToolDescriptors() {
       name: "email_trash", title: "Move messages to trash",
       description: "Move messages to trash. Requires message.trash in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageIds", "purpose"], properties: { account: { type: "string" }, messageIds: { type: "array", items: { type: "string" } }, purpose: { type: "string" } } },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
     },
@@ -501,7 +501,7 @@ function sendTrashToolDescriptors() {
       name: "email_delete_permanent", title: "Permanently delete messages",
       description: "Permanently delete messages. Requires message.deletePermanent in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageIds", "purpose"], properties: { account: { type: "string" }, messageIds: { type: "array", items: { type: "string" } }, purpose: { type: "string" } } },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
     },
@@ -509,7 +509,7 @@ function sendTrashToolDescriptors() {
       name: "email_reply", title: "Reply to a message",
       description: "Reply to a message. Requires message.reply in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageId", "to", "body", "purpose"], properties: { account: { type: "string" }, messageId: { type: "string" }, threadId: { type: "string" }, to: { type: "array", items: { type: "string" } }, cc: { type: "array", items: { type: "string" } }, subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" } } },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
     },
@@ -517,7 +517,7 @@ function sendTrashToolDescriptors() {
       name: "email_forward", title: "Forward a message",
       description: "Forward a message. Requires message.forward in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageId", "to", "body", "purpose"], properties: { account: { type: "string" }, messageId: { type: "string" }, to: { type: "array", items: { type: "string" } }, cc: { type: "array", items: { type: "string" } }, subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" } } },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
     },
@@ -525,7 +525,7 @@ function sendTrashToolDescriptors() {
       name: "email_reply_all", title: "Reply-all to a message",
       description: "Reply-all to a message. Requires message.replyAll in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageId", "body", "purpose"], properties: { account: { type: "string" }, messageId: { type: "string" }, threadId: { type: "string" }, to: { type: "array", items: { type: "string" } }, cc: { type: "array", items: { type: "string" } }, subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" } } },
-      outputSchema: { type: "object", additionalProperties: true },
+      outputSchema: permissionedOutputSchema(),
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
     },
@@ -564,6 +564,17 @@ function emergencyToolDescriptors() {
 }
 
 // ── Output schemas ─────────────────────────────────────────────────────────
+
+function permissionedOutputSchema(properties = {}) {
+  return {
+    type: "object",
+    additionalProperties: true,
+    properties: {
+      ...properties,
+      warnings: warningListSchema(),
+    },
+  };
+}
 
 function accountsOutputSchema() {
   return {
@@ -612,6 +623,7 @@ function searchOutputSchema() {
       query: { type: "string" },
       count: { type: "integer" },
       results: { type: "array", items: messageSummarySchema() },
+      warnings: warningListSchema(),
     },
     required: ["query", "count", "results"],
   };
@@ -625,8 +637,29 @@ function messageOutputSchema() {
       to: { type: "array", items: { type: "string" } },
       cc: { type: "array", items: { type: "string" } },
       bodyText: { type: "string" },
+      warnings: warningListSchema(),
     },
     required: [...messageSummarySchema().required, "to", "cc", "bodyText"],
+  };
+}
+
+function warningListSchema() {
+  return {
+    type: "array",
+    items: warningSchema(),
+  };
+}
+
+function warningSchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      code: { type: "string" },
+      severity: { type: "string" },
+      message: { type: "string" },
+    },
+    required: ["code", "severity", "message"],
   };
 }
 

@@ -12,6 +12,7 @@ import { createProvider } from "./providers/index.mjs";
 import { SecretResolver, publicSecretRef } from "./secrets.mjs";
 import { actionWrapper } from "./actions.mjs";
 import { sharedAuditor } from "./audit.mjs";
+import { buildAccountWarnings } from "./warnings.mjs";
 import {
   assertNotEmergencyStopped as defaultAssertNotEmergencyStopped,
   emergencyStopStatus as defaultEmergencyStopStatus,
@@ -65,18 +66,6 @@ export function createConnector(options = {}) {
       });
       throw e;
     }
-  }
-
-  function buildWarnings(account) {
-    const warnings = [];
-    if (account && account.permissions && account.permissions._source === "localFile") {
-      warnings.push({
-        code: "INSECURE_LOCAL_PERMISSION_STORE",
-        severity: "high",
-        message: "Permissions are loaded from a local config file. This is not a secure permission boundary because an Agent with file access may modify it. Use permissions promote-to-secure-store to migrate.",
-      });
-    }
-    return warnings;
   }
 
   function auditGateFailure(action, accountAddr, purpose, targetIds, error) {
@@ -222,7 +211,7 @@ export function createConnector(options = {}) {
             { code: "CONFIG_ERROR", safeDetails: { accountId: acct.accountId } },
           );
         }
-        searchWarnings.push(...buildWarnings(acct));
+        searchWarnings.push(...buildAccountWarnings(acct));
       }
 
       const results = [];
@@ -328,7 +317,7 @@ export function createConnector(options = {}) {
         );
       }
 
-      const getWarnings = buildWarnings(account);
+      const getWarnings = buildAccountWarnings(account);
       let result;
       try {
         result = await provider.getMessage({ id: input.id });

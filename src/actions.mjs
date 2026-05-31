@@ -3,6 +3,7 @@ import { assertNotEmergencyStopped as defaultAssertNotEmergencyStopped } from ".
 import { sharedAuditor } from "./audit.mjs";
 import { createPendingAction } from "./pending-actions.mjs";
 import { checkProviderScope } from "./scope-check.mjs";
+import { buildPermissionWarnings } from "./warnings.mjs";
 import {
   assertWriteAllowed,
   isDryRun,
@@ -14,15 +15,7 @@ import {
 export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, provider, grantedScopes, pendingParams = {}, assertNotEmergencyStopped = defaultAssertNotEmergencyStopped }) {
   const auditor = sharedAuditor();
 
-  // Build warnings if permissions come from insecure source
-  const warnings = [];
-  if (accountPermissions && accountPermissions._source === "localFile") {
-    warnings.push({
-      code: "INSECURE_LOCAL_PERMISSION_STORE",
-      severity: "high",
-      message: "Permissions are loaded from a local config file. This is not a secure permission boundary because an Agent with file access may modify it. Use permissions promote-to-secure-store to migrate.",
-    });
-  }
+  const warnings = buildPermissionWarnings(accountPermissions);
 
   return {
     async run(idsOrNull, fn) {
