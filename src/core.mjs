@@ -468,7 +468,9 @@ export function createConnector(options = {}) {
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_SEND, account, purpose: input.purpose, pendingParams: { to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body } });
       if (!provider.sendMessage) throw new ConnectorError("Send not supported by this provider.", { code: "NOT_IMPLEMENTED" });
-      return w.run([], () => provider.sendMessage({ to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body }));
+      const result = await w.run([], () => provider.sendMessage({ to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body }));
+      if (result.dryRun) return { ok: true, dryRun: true };
+      return result;
     },
 
     async trashMessage(input) {
@@ -481,7 +483,8 @@ export function createConnector(options = {}) {
       for (const id of ids) {
         await w.run([id], () => provider.trashMessage({ id }));
       }
-      return { ok: true, trashed: ids.length };
+      const isDry = isDryRun(config.policy);
+      return { ok: true, trashed: isDry ? 0 : ids.length, dryRun: isDry || undefined };
     },
 
     // ── Emergency Stop ─────────────────────────────────────────────────
