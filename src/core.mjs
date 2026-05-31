@@ -23,7 +23,7 @@ import { confirmPendingAction, verifyPendingActionIntegrity } from "./pending-ac
 import { runCompositeSteps } from "./pipeline.mjs";
 import { publicPolicy, accountHealth } from "./connector-helpers.mjs";
 import { executeAction } from "./action-executor.mjs";
-import { notImplementedError, configError } from "./error-factory.mjs";
+import { notImplementedError, configError, providerScopeMissingError } from "./error-factory.mjs";
 
 const DEFAULT_EMERGENCY_STOP = Object.freeze({
   assertNotEmergencyStopped: defaultAssertNotEmergencyStopped,
@@ -192,11 +192,9 @@ export function createConnector(options = {}) {
           const { checkProviderScope } = await import("./scope-check.mjs");
           const scopeCheck = checkProviderScope("message.search", acct.provider, scopes);
           if (!scopeCheck.ok) {
-            auditGateFailure("message.search", acct.address, input.purpose, [], new ConnectorError(scopeCheck.error.message, { code: "PROVIDER_SCOPE_MISSING" }));
-            throw new ConnectorError(scopeCheck.error.message, {
-              code: "PROVIDER_SCOPE_MISSING",
-              safeDetails: { action: "message.search", requiredScope: scopeCheck.requiredScope },
-            });
+            const scopeErr = providerScopeMissingError("message.search", scopeCheck.requiredScope);
+            auditGateFailure("message.search", acct.address, input.purpose, [], scopeErr);
+            throw scopeErr;
           }
         }
       }
@@ -300,11 +298,9 @@ export function createConnector(options = {}) {
         const { checkProviderScope } = await import("./scope-check.mjs");
         const scopeCheck = checkProviderScope("message.get", account.provider, gScopes);
         if (!scopeCheck.ok) {
-          auditGateFailure("message.get", account.address, input.purpose, [input.id], new ConnectorError(scopeCheck.error.message, { code: "PROVIDER_SCOPE_MISSING" }));
-          throw new ConnectorError(scopeCheck.error.message, {
-            code: "PROVIDER_SCOPE_MISSING",
-            safeDetails: { action: "message.get", requiredScope: scopeCheck.requiredScope },
-          });
+          const scopeErr = providerScopeMissingError("message.get", scopeCheck.requiredScope);
+          auditGateFailure("message.get", account.address, input.purpose, [input.id], scopeErr);
+          throw scopeErr;
         }
       }
 

@@ -2343,3 +2343,13 @@ Result:
 观察路径和工具副作用：`npm run validate` 展开为 `npm run check`，再执行 `node ./bin/email-connector.mjs --help >/dev/null && node test/run-tests.mjs`；该验证 harness 是离线测试，覆盖 CLI help、mock provider、stub provider、memory/fake secure-store 和 `EMAIL_CONNECTOR_TEST=1` 测试路径；没有运行 live Gmail、Microsoft Graph、OAuth、真实 provider 或真实 mailbox 操作，没有读取或写入真实 Keychain。测试结束后工作树仍干净。
 
 结果：`npm run validate` 通过，146 个测试全部 passed；输出覆盖权限 gate、pending confirmation、audit、provider capability/scope、Emergency Stop、warning schema、Gmail setup 和相关 regression tests。
+
+## 2026-05-31 - UnitTest 与文档漂移复核
+
+背景：用户要求不要只口头声称 UnitTest 能压住安全边界，而是重新核对测试与 `PLAN.md`、`RESOURCE_WARNING.md`、README、SECURITY、docs 和 skill 文档之间是否存在漂移。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、`RESOURCE_WARNING.md`、近期 `EXPERIMENTS.md` 和 `package.json`；用 `rg`、`awk`、`nl` 对 `test/run-tests.mjs`、`src/action-consistency.mjs`、`src/action-registry.mjs`、`src/mcp-tool-descriptors.mjs`、`src/mcp-routes.mjs`、`src/core.mjs`、README、SECURITY、docs、skills 和设计参考文档进行只读核对；运行 `npm run validate`。
+
+观察路径和工具副作用：`npm run validate` 展开为 CLI help 加离线 `test/run-tests.mjs`，使用 mock/stub provider、memory/fake secure-store 和测试路径，不运行 live Gmail、Microsoft Graph、OAuth、真实 provider 或真实 mailbox 操作，不读取或写入真实 Keychain。本轮只更新 `EXPERIMENTS.md` 记录复核过程，没有修改产品代码。
+
+结果：`npm run validate` 通过 146 个离线测试；`PLAN.md` 中 12 个 Emergency Stop / audit-list 相关测试数字与当前测试名对得上；README、SECURITY、docs 和 skill 中的 read/write/policy 口径未发现明显旧 read-only-only 漂移。但发现两处 UnitTest/文档口径需要纠偏：`test/run-tests.mjs` 中 `replyAll uses provider.replyAllMessage or falls back` 的测试名仍保留旧 fallback 说法，且 `replyAll has no silent fallback to reply` 这个后续测试没有真正构造缺失 `replyAllMessage` 的 provider；真正压住 absent-provider no-fallback 的是 `replyAll absent provider method does not fall back to replyMessage`。另一个漂移是 `PLAN.md` 写着覆盖 static scope mapping completeness，而当前对应测试只用 hardcoded Set 对比 `ACTIONS`，没有调用 `src/action-consistency.mjs` 中实际检查 `SCOPE_MAPS` 的 helper；本轮用只读 Node probe 确认当前 `SCOPE_MAPS` 对 Gmail 和 Microsoft Graph 都覆盖了现有 `ACTIONS`，但 UnitTest 本身的覆盖声明仍过强。
