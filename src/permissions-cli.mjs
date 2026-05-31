@@ -95,28 +95,34 @@ export function permissionsEvaluate(config, { accountId, action, all }) {
 }
 
 /**
- * Set (add) actions to an account's permission lists. Writes to config file.
+ * Set (add) actions to an account's permission lists.
+ * If account has permissionsRef, writes to Keychain. Otherwise writes to local JSON.
  */
 export function permissionsSet(configPath, { accountId, allow, confirm, deny }) {
-  const { config, raw } = readRawConfig(configPath);
+  const { raw } = readRawConfig(configPath);
   const account = findAccountInRaw(raw, accountId);
   if (!account) {
     throw new ConnectorError(`Account not found: ${accountId}`, { code: "UNKNOWN_ACCOUNT" });
   }
 
+  if (account.permissionsRef) {
+    // Secure store path
+    const ref = account.permissionsRef;
+    const perms = readOrInitKeychainPermissions(ref);
+    perms.allowedActions = uniqAppend(perms.allowedActions || [], parseList(allow));
+    perms.confirmationRequired = uniqAppend(perms.confirmationRequired || [], parseList(confirm));
+    perms.deniedActions = uniqAppend(perms.deniedActions || [], parseList(deny));
+    writeSecureStore(ref.service, ref.account, perms);
+    return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
+  }
+
+  // Local JSON path
   account.permissions = account.permissions || { inheritGlobal: false };
   account.permissions.allowedActions = uniqAppend(account.permissions.allowedActions || [], parseList(allow));
   account.permissions.confirmationRequired = uniqAppend(account.permissions.confirmationRequired || [], parseList(confirm));
   account.permissions.deniedActions = uniqAppend(account.permissions.deniedActions || [], parseList(deny));
-
   writeRawConfig(configPath, raw);
-
-  return {
-    ok: true,
-    accountId,
-    permissions: normalizePermissions(account.permissions),
-    message: "Permissions updated.",
-  };
+  return { ok: true, accountId, source: "localFile", permissions: normalizePermissions(account.permissions), message: "Permissions updated." };
 }
 
 /**
@@ -127,6 +133,16 @@ export function permissionsUnset(configPath, { accountId, allow, confirm, deny }
   const account = findAccountInRaw(raw, accountId);
   if (!account) {
     throw new ConnectorError(`Account not found: ${accountId}`, { code: "UNKNOWN_ACCOUNT" });
+  }
+
+  if (account.permissionsRef) {
+    const ref = account.permissionsRef;
+    const perms = readOrInitKeychainPermissions(ref);
+    if (allow) { const s = new Set(parseList(allow)); perms.allowedActions = (perms.allowedActions || []).filter((a) => !s.has(a)); }
+    if (confirm) { const s = new Set(parseList(confirm)); perms.confirmationRequired = (perms.confirmationRequired || []).filter((a) => !s.has(a)); }
+    if (deny) { const s = new Set(parseList(deny)); perms.deniedActions = (perms.deniedActions || []).filter((a) => !s.has(a)); }
+    writeSecureStore(ref.service, ref.account, perms);
+    return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
   }
 
   account.permissions = account.permissions || { inheritGlobal: false };
@@ -142,15 +158,8 @@ export function permissionsUnset(configPath, { accountId, allow, confirm, deny }
     const removeSet = new Set(parseList(deny));
     account.permissions.deniedActions = (account.permissions.deniedActions || []).filter((a) => !removeSet.has(a));
   }
-
   writeRawConfig(configPath, raw);
-
-  return {
-    ok: true,
-    accountId,
-    permissions: normalizePermissions(account.permissions),
-    message: "Permissions updated.",
-  };
+  return { ok: true, accountId, source: "localFile", permissions: normalizePermissions(account.permissions), message: "Permissions updated." };
 }
 
 /**
@@ -163,28 +172,40 @@ export function permissionsReset(configPath, { accountId }) {
     throw new ConnectorError(`Account not found: ${accountId}`, { code: "UNKNOWN_ACCOUNT" });
   }
 
-  account.permissions = {
-    inheritGlobal: true,
-    allowedActions: [],
-    confirmationRequired: [],
-    deniedActions: [],
-  };
+  const defaults = { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: [] };
 
+  if (account.permissionsRef) {
+    const ref = account.permissionsRef;
+    writeSecureStore(ref.service, ref.account, defaults);
+    return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions reset to default in secure store." };
+  }
+
+  account.permissions = { ...defaults };
   writeRawConfig(configPath, raw);
-
-  return {
-    ok: true,
-    accountId,
-    permissions: normalizePermissions(account.permissions),
-    message: "Permissions reset to default (inheritGlobal=true, empty lists).",
-  };
+  return { ok: true, accountId, source: "localFile", permissions: normalizePermissions(account.permissions), message: "Permissions reset to default (inheritGlobal=true, empty lists)." };
 }
 
 /**
  * Repair a broken account by writing default permissions.
  */
 export function permissionsRepair(configPath, { accountId }) {
-  return permissionsReset(configPath, { accountId });
+  const { raw } = readRawConfig(configPath);
+  const account = findAccountInRaw(raw, accountId);
+  if (!account) {
+    throw new ConnectorError(`Account not found: ${accountId}`, { code: "UNKNOWN_ACCOUNT" });
+  }
+
+  const defaults = { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: [] };
+
+  if (account.permissionsRef) {
+    const ref = account.permissionsRef;
+    writeSecureStore(ref.service, ref.account, defaults);
+    return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions repaired in secure store." };
+  }
+
+  account.permissions = { ...defaults };
+  writeRawConfig(configPath, raw);
+  return { ok: true, accountId, source: "localFile", permissions: normalizePermissions(account.permissions), message: "Permissions repaired." };
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -232,6 +253,13 @@ function uniqAppend(existing, additions) {
   const set = new Set(existing);
   for (const a of additions) set.add(a);
   return [...set];
+}
+
+function readOrInitKeychainPermissions(ref) {
+  const result = readSecureStore(ref.service, ref.account);
+  if (result.ok) return result.data;
+  // If not found, start with empty defaults
+  return { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: [] };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
