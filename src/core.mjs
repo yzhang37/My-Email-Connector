@@ -743,6 +743,15 @@ async function executeAction(action, account, targetIds, provider, payload = {},
     case "draft.delete":
       if (id) await provider.deleteDraft({ id });
       return { ok: true, action, targetIds };
+    // Send / trash
+    case "message.send":
+      await provider.sendMessage({ to: payload.to || [], cc: payload.cc, bcc: payload.bcc, subject: payload.subject, body: payload.body });
+      return { ok: true, action, targetIds };
+    case "message.trash":
+      for (const tid of targetIds) {
+        if (tid) await provider.trashMessage({ id: tid });
+      }
+      return { ok: true, action, targetIds };
     default:
       throw new ConnectorError(`Action "${action}" is not supported by the pending confirmation executor.`, { code: "ACTION_NOT_SUPPORTED", safeDetails: { action } });
   }

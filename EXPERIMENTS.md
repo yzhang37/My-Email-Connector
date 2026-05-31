@@ -445,3 +445,82 @@ Result:
   the first id.
 - Active docs still mark Phase 8 / high-risk mail actions as implementation
   drift or not closed.
+
+## 2026-05-30 - `npm run validate` Side-Effect Review
+
+Context:
+
+- User asked what happens if they run `npm run validate`, and whether any
+  resulting reconfiguration would be difficult.
+
+Actions:
+
+- Inspected `package.json`, `test/run-tests.mjs`, `src/config.mjs`,
+  `src/policy.mjs`, `src/secure-store.mjs`, `src/emergency-stop.mjs`,
+  `src/permissions-cli.mjs`, and `src/cli.mjs`.
+
+Observation path and harness side effects:
+
+- Source inspection only; `npm run validate` was not executed.
+- `validate` expands to `node ./bin/email-connector.mjs --help >/dev/null` and
+  `node test/run-tests.mjs`.
+- CLI `--help` returns before loading config.
+- The test runner uses mock providers for mailbox behavior but can invoke macOS
+  Keychain through `normalizeConfig()` global permissions handling and
+  Emergency Stop tests.
+
+Result:
+
+- Running `validate` should not touch Gmail/Microsoft Graph live mailboxes or
+  OAuth refresh-token/client-secret Keychain entries.
+- It may read or create `email-connector.permissions.global/global` and may
+  overwrite `email-connector.emergency-stop/emergency-stop` during Emergency
+  Stop tests.
+- The Emergency Stop tests explicitly call `disableEmergencyStop()` first and
+  clean up by disabling it again, so an intentionally enabled real Emergency
+  Stop would be cleared by the validation run.
+- Existing global permissions in Keychain may influence test outcomes because
+  tests currently read the real global permission record instead of an isolated
+  test secure store.
+
+## 2026-05-30 - Latest Send/Trash Gate Recheck
+
+Context:
+
+- User asked for a current-code review and offered to run manual tests that
+  require their local Terminal, Keychain, or live mailbox setup.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, and recent `EXPERIMENTS.md`.
+- Inspected latest HEAD `a0dc2a7`, `src/core.mjs`, `src/actions.mjs`,
+  `src/policy.mjs`, `src/scope-check.mjs`, `src/mcp-server.mjs`,
+  `src/cli.mjs`, providers, and tests.
+- Ran syntax/static checks: `node --check src/core.mjs`,
+  `node --check src/actions.mjs`, `node --check src/mcp-server.mjs`.
+- Ran MCP `tools/list` without connector config.
+- Ran two manual mock-provider probes using hand-built in-memory config for
+  send/trash confirmation and one dry-run probe.
+
+Observation path and harness side effects:
+
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- The mock-provider probes did not call `normalizeConfig`, so they avoided the
+  global permissions secure-store path. They still passed through the normal
+  Emergency Stop read gate, which may read the macOS Keychain emergency-stop
+  item but does not write it when the record is missing.
+
+Result:
+
+- `sendMessage` and `trashMessage` now use `actionWrapper.run`, so direct allow
+  paths get permission gate, dry-run, provider scope check, audit, and warning
+  output.
+- Confirmation is not closed for send/trash: both create `CONFIRMATION_REQUIRED`
+  pending actions, but `confirmAndExecute` fails because `executeAction` has no
+  `message.send` or `message.trash` cases. `sendMessage` also does not pass
+  `to`/`subject`/`body` as pending execution payload.
+- Dry-run send returns a clear dry-run result. Dry-run trash records dry-run
+  audit entries per id, but the outer return is `{ ok: true, trashed: n }`,
+  which is misleading because no trash execution happened.
+- Graph provider still lacks send/trash/deletePermanent. Reply/replyAll/forward
+  and connector-surfaced deletePermanent remain absent.
