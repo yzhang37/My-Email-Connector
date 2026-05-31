@@ -6,6 +6,8 @@ approaches, surprising system behavior, and corrections to the work process.
 Durable product decisions belong in `PLAN.md`. Workflow rules belong in
 `AGENTS.md`.
 
+Current-state note: this file is intentionally historical. The following clusters have been merged into `PLAN.md` and should not be read as open work or current behavior: early write-allowlist capability expansion, first-run issue discovery/classification/translation/rechecks, Emergency Stop issue-file work and closure, Gmail setup first-run analysis/fix/Keychain smoke, documentation drift sweeps, and DONE/PLAN consolidation. Current product state and validation evidence are in `PLAN.md`.
+
 ## Entry Template
 
 ```text
@@ -23,7 +25,7 @@ Follow-up:
 
 ## 2026-05-28 - Capability Expansion Implementation
 
-- Implemented labels, organization, drafts with policy/audit/allowlist layers.
+- Historical milestone: implemented labels, organization, drafts with the policy/audit model that existed at the time. The current permission model is per-account permissions in `PLAN.md`.
 - Forbidden actions (send, delete, trash, forward, reply, replyAll, raw) are
   permanently blocked by named action registry at every layer.
 - `src/policy.mjs`: `ACTIONS` registry, `FORBIDDEN_ACTIONS`, `writeAllowlist`,
@@ -1955,6 +1957,16 @@ Result:
 
 结果：关闭或修正了已完成/已过时的清单项：`listPublicAccounts()` 已改为 `providerSupportedActions`；MCP policy schema 已包含 `reviewLabel` / `deletionCandidateLabel`；旧 `writeAllowlist` / `requiresConfirmation` 不再出现在 public policy/MCP/tool description 中；pending plan hash、cc/bcc 私有 payload、confirm-time hash/audit、pending ID 强化、replyAll no-fallback、bulk audit truncation 已有当前代码和测试引用；secure-store delete-before-add、global repair warning、account admin missing-record fail-closed、`readRawConfig()` runtime-load 副作用、dead export、CLI duplicate branch 等旧项也已按现状勾选。保留未完成项：confirm 最终执行仍用 `providerFor(entry.accountId)` 走 selector；warning output/schema 尚未统一；Graph reply/replyAll/forward 仍未发送 `ccRecipients`；Gmail reply/replyAll/forward 语义仍需官方或 live provider 验证；public account/status 是否新增 account-policy-allowed actions 仍是产品决策；test helper 仍会自动补 permissions；live Gmail/Microsoft Graph 写验证未运行。
 
+## 2026-05-31 - Drift TODO npm validate 补跑
+
+背景：用户指出上一次 Drift TODO 状态复核不应只用 `git diff --check`，应该跑项目要求的 `npm run validate`。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md` 和近期 `EXPERIMENTS.md` 后运行 `npm run validate`，并把验证结果补入 `REPOSITORY_DRIFT_TODO.md`。
+
+观察路径和工具副作用：`npm run validate` 执行 `npm run check`，验证脚本运行 `node ./bin/email-connector.mjs --help >/dev/null` 和 `node test/run-tests.mjs`；没有访问 Gmail、Microsoft Graph、OAuth、live provider 或真实 mailbox 状态，命令输出没有显示真实 Keychain 读写。
+
+结果：`npm run validate` 成功通过 129 个离线测试。仍未运行 live Gmail/Microsoft Graph 写验证。
+
 ## 2026-05-31 - FIRST_RUN_ISSUES 完整复核
 
 背景：用户追问 `FIRST_RUN_ISSUES.md` 里的功能是否真的全部通过。
@@ -1984,3 +1996,63 @@ Result:
 观察路径和工具副作用：本轮做静态文档读取、文档编辑、删除旧清单、`git diff --check` 和 `npm run validate`；测试 harness 执行 CLI help 和 `test/run-tests.mjs`，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。当前工作树存在大量其他已修改文件；后续 staging/commit 应包含本会话相关 mjs/docs hunk 和删除 `FIRST_RUN_ISSUES.md`。
 
 结果：`PLAN.md` 已承接旧 first-run 清单内容，`FIRST_RUN_ISSUES.md` 已删除；`git diff --check` 通过，`npm run validate` 通过 129 个测试；相关本会话 hunk 已准备提交。
+
+## 2026-05-31 - DONE 与 PLAN 重复/过时性复查
+
+背景：用户询问 `DONE.md` 是否和 `PLAN.md` 以及其他文档冗余重复，是否还有过时内容。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和完整 `DONE.md`，用关键字搜索核对 `accountNames`、`writeAllowlist`、read-only tools、historical/current/superseded 标记、旧测试数量和 first-run closure 内容。
+
+观察路径和工具副作用：静态文档读取和 `rg`/`sed`/`git status` 检查；没有编辑产品文档，没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：`DONE.md` 的角色仍是历史完成日志，和 `PLAN.md` 的 `Completed Current State` 存在有意重复，但 `DONE.md` 里部分旧 milestone 内容需要更强的 superseded 标记，尤其是 2026-05-28 selector、writeAllowlist、read-only MCP hint 和旧测试数量；2026-05-30/31 的部分完成项已经被 `PLAN.md` 汇总，保留在 `DONE.md` 可以作为证据日志，但不应再承担当前状态说明。
+
+## 2026-05-31 - DONE/PLAN/EXPERIMENTS 文档合并
+
+背景：用户明确要求删除 `DONE.md` 中过时内容并合并进入 `PLAN.md`，同时检查 `EXPERIMENTS.md` 中哪些内容已经过时、重复或完成。
+
+动作：重写 `DONE.md` 为简短完成索引，删除会误导当前行为的旧 selector、旧 allowlist、旧 test-count 和 retired issue 文件细节；更新 `PLAN.md`，把仍有当前价值的完成状态合并进 `Completed Current State`，包括 Emergency Stop audit 归因、labels/folders/message organization/drafts/provider adapter 基础、demo/Gmail setup selector 对齐、Gmail setup first-run closure 和当前验证证据归属；在 `EXPERIMENTS.md` 顶部新增 current-state note，标明已经并入 `PLAN.md` 的重复/完成日志簇。
+
+观察路径和工具副作用：静态文档读取、`rg`/`sed`/`wc`/`git status` 检查、Markdown 编辑、`git diff --check` 和 `npm run validate`。验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`；没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`DONE.md` 不再承载当前行为或旧实现细节；`PLAN.md` 是当前完成状态和验证证据的唯一汇总；`EXPERIMENTS.md` 保留 trial/error 历史，但顶部明确标出哪些完成/过时簇已经合并，不应继续作为当前状态来源；`npm run validate` 通过 129 tests。
+
+## 2026-05-31 - DONE 退役删除
+
+背景：用户要求确认 `DONE.md` 的内容已经进入 `PLAN.md`，然后删除 `DONE.md`。
+
+动作：逐条对照当前 `DONE.md` completion index 和 `PLAN.md`：产品完成项已经覆盖在 `Completed Current State`、`Implemented Capability Map`、`Test Matrix` 和 selector/permission/current behavior 段落；唯一非产品项是 agent workflow documentation sync，属于 `AGENTS.md` / 历史实验记录，不需要进入 `PLAN.md`。删除 `DONE.md`，并移除 `PLAN.md` 与当前状态说明中对 `DONE.md` 的活引用。
+
+观察路径和工具副作用：静态文档读取、`rg` 搜索、`nl` 行号对照和 Markdown 删除/编辑；没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`DONE.md` 已删除；当前完成状态的唯一汇总是 `PLAN.md`，实验历史保留在 `EXPERIMENTS.md`。
+
+## 2026-05-31 - PLAN 当前契约压缩
+
+背景：用户要求压缩 `PLAN.md`，并检查是否还有过时和冗余内容。
+
+动作：将 `PLAN.md` 重写为当前契约版：保留 product boundary、current behavior、capabilities、completed state、accepted decisions、current work 和 validation；合并 Goals / Non-Goals / Architecture / Implemented Capability Map / Completed Current State 中重复的安全模型和能力描述；删除对 `DONE.md` 的引用。
+
+观察路径和工具副作用：静态文档读取、`rg` stale-text 搜索、Markdown 编辑、`git diff --check` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`PLAN.md` 不再重复展开同一套 selector、permission、pending confirmation、provider scope 和 completed-state 叙述；当前行为、完成状态、开放项和验证证据集中在一个文件里；`npm run validate` 通过 129 tests。
+
+## 2026-05-31 - ERROR_EMERGENCY_STOP 代码层面复核
+
+背景：用户询问 `ERROR_EMERGENCY_STOP.md` 中 Emergency Stop 相关代码层面是否都已经检查过，是否确实没有问题。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和 `ERROR_EMERGENCY_STOP.md`；静态核对 `src/emergency-stop.mjs`、`src/core.mjs`、`src/actions.mjs`、`src/mcp-server.mjs` 和 `test/run-tests.mjs` 中 Emergency Stop 状态机、绕过列表、核心入口 `guard()` 顺序、动作包装器二层审计、MCP 路由和回归测试；运行 `node --check src/emergency-stop.mjs`、`node --check src/actions.mjs`、`node --check src/core.mjs`、`node test/run-tests.mjs --grep "emergency stop|email_audit_list"` 和 `npm run validate`。
+
+观察路径和工具副作用：语法检查、定向离线测试和全量离线验证；`npm run validate` 执行 CLI help 和 `test/run-tests.mjs`。没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。发现 `ERROR_EMERGENCY_STOP.md` 验证数字仍写旧的 117/11，已更新为当前 129/12。
+
+结果：代码层面未发现新的 Emergency Stop 问题。`email_audit_list` 已在 `bypassTools` 中；所有邮箱核心入口在 `requirePurpose()` / `providerFor()` 前执行 `guard()`，诊断/admin 端点按设计绕过或不拦截；核心层和动作包装器都会记录 `CONNECTOR_EMERGENCY_STOP` 错误审计；首次运行写失败和本地后备文件损坏均 fail-closed。定向相关测试 12 个通过，`npm run validate` 129 个测试通过。
+
+## 2026-05-31 - HIGH_RISK_ACTION_TODO 重新验证与真假完成复核
+
+背景：用户指出“怎么可能测试套件全部坏掉了”，要求重新测试并复核 `HIGH_RISK_ACTION_TODO.md` 哪些是真完成、假完成、真未完成、假未完成，以及哪些与项目文档相比已经过时或明确废弃。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、`HIGH_RISK_ACTION_TODO.md` 和当前工作树状态；运行 `npm run validate`、高风险定向回归 `node test/run-tests.mjs --grep "pending plan|pending action ID|confirm-time|audit truncation|static scope mapping|replyAll has no silent fallback|bulk trash|deletePermanent confirmation|send confirmation"`；静态核对 `src/pending-actions.mjs`、`src/actions.mjs`、`src/core.mjs`、`src/audit.mjs`、`src/scope-check.mjs`、`src/config.mjs`、Gmail/Graph provider、`test/run-tests.mjs`、`PLAN.md`、`RESOURCE_WARNING.md`、`REPOSITORY_DRIFT_TODO.md`；用内存-only Node 探针复现 confirm-time `PERMISSION_DENIED` 和 missing permissions `CONFIG_ERROR` 两条无 audit 分支。第一次探针因为 purpose 文本过短触发 `PURPOSE_REQUIRED`，该结果只说明探针输入不满足验证目标；随后改成长 purpose 后得到目标分支证据。
+
+观察路径和工具副作用：`npm run validate` 执行 CLI help 和离线 `test/run-tests.mjs`，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态，没有读取或写入真实 Keychain；定向高风险测试同样只跑离线测试；Node 探针设置 `EMAIL_CONNECTOR_TEST=1`，只用内存 config / mock mailbox / shared in-memory auditor，未写真实外部状态。
+
+结果：当前测试套件没有全部坏掉；`npm run validate` 通过 129 tests，定向高风险 grep 通过 11 tests。此前“测试套件不可运行”的结论只适用于较早的中间工作树状态，已经被当前源码和验证结果推翻。`HIGH_RISK_ACTION_TODO.md` 仍有假完成：confirm-time `PERMISSION_DENIED` 和 missing-permissions `CONFIG_ERROR` 返回时 auditCount 为 0；`confirmAndExecute()` 只校验 safe `boundContent._contentHash`，没有把 raw `executionPayload` 重新 hash 后同 `_toHash` / `_ccHash` / `_bccHash` / `_subjectHash` / `_bodyHash` 比较；`core.mjs` 高风险 provider capability `NOT_IMPLEMENTED` 分支仍是 `w.run()` 前直接 throw，没有调用 `auditGateFailure`，不过当前内置 provider 都实现这些方法，普通配置不易命中；`replyAll has no silent fallback` 测试名和注释说要验证缺失 provider 方法，但实际 mock provider 有 `replyAllMessage`，所以它只能证明当前 mock 成功路径，不证明 absent-method failure；secure-store 写失败的若干“直接测试”条目在 `test/run-tests.mjs` 中没有对应 `MIGRATION_FAILED` / `writeSecureStore` 测试，更多是源码核对。真未完成保持为 Gmail reply/replyAll/forward 官方或 live 语义验证、Gmail/Graph live write validation、public `accountPolicyAllowedActions` 决策，以及上述假完成分支。假未完成未发现：当前未勾的 HIGH_RISK 条目都仍有真实阻塞或产品决策。过时项包括 `HIGH_RISK_ACTION_TODO.md` 仍写 `128 tests passed`，当前是 129；Gmail permanent-delete scope 官方阻塞已按 `PLAN.md` configured-scope preflight 决策关闭，live granted-scope verification 和 provider 401/403 normalization 在 `PLAN.md` 明确 deferred；`New Plan.md` 在 `RESOURCE_WARNING.md` 中明确标为废弃方案文件但仍在仓库根目录。
