@@ -9,6 +9,13 @@ import crypto from "node:crypto";
 const pending = new Map();
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const EXECUTION_PAYLOAD_HASH_FIELDS = Object.freeze([
+  ["to", "_toHash"],
+  ["cc", "_ccHash"],
+  ["bcc", "_bccHash"],
+  ["subject", "_subjectHash"],
+  ["body", "_bodyHash"],
+]);
 
 // Proactive cleanup timer: runs every 60s to purge expired payloads.
 // In test mode (EMAIL_CONNECTOR_TEST) we skip the interval so tests
@@ -48,11 +55,11 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
 
   // Per-field hashes from execution payload (integrity binding, not encryption)
   const sealed = { ...boundContent, _contentHash: contentHash };
-  if (executionPayload.subject != null) sealed._subjectHash = createHash("sha256").update(String(executionPayload.subject)).digest("hex");
-  if (executionPayload.body != null) sealed._bodyHash = createHash("sha256").update(String(executionPayload.body)).digest("hex");
-  if (executionPayload.to != null) sealed._toHash = createHash("sha256").update(JSON.stringify(executionPayload.to)).digest("hex");
-  if (executionPayload.cc != null) sealed._ccHash = createHash("sha256").update(JSON.stringify(executionPayload.cc)).digest("hex");
-  if (executionPayload.bcc != null) sealed._bccHash = createHash("sha256").update(JSON.stringify(executionPayload.bcc)).digest("hex");
+  for (const [field, hashField] of EXECUTION_PAYLOAD_HASH_FIELDS) {
+    if (executionPayload[field] != null) {
+      sealed[hashField] = hashExecutionPayloadField(field, executionPayload[field]);
+    }
+  }
 
   const sealedContent = Object.freeze(sealed);
   const execPayload = Object.freeze({ ...executionPayload });
@@ -119,7 +126,51 @@ export function confirmPendingAction(pendingActionId) {
   };
 }
 
+export function verifyPendingActionIntegrity(entry) {
+  const boundContent = entry?.boundContent || {};
+  const expectedHash = createHash("sha256")
+    .update(JSON.stringify({ accountId: entry.accountId, action: entry.action, targetIds: entry.targetIds, ...Object.fromEntries(
+      Object.entries(boundContent).filter(([k]) => !k.startsWith("_"))
+    )}))
+    .digest("hex");
+
+  if (!boundContent._contentHash || expectedHash !== boundContent._contentHash) {
+    return {
+      ok: false,
+      errorCode: "PENDING_ACTION_TAMPERED",
+      message: "Bound content hash mismatch. The pending action may have been tampered with.",
+    };
+  }
+
+  const payload = entry.executionPayload || {};
+  for (const [field, hashField] of EXECUTION_PAYLOAD_HASH_FIELDS) {
+    const hasPayloadValue = Object.prototype.hasOwnProperty.call(payload, field) && payload[field] != null;
+    const expectedPayloadHash = boundContent[hashField];
+    if (!hasPayloadValue && !expectedPayloadHash) continue;
+    if (!hasPayloadValue || !expectedPayloadHash || hashExecutionPayloadField(field, payload[field]) !== expectedPayloadHash) {
+      return {
+        ok: false,
+        errorCode: "PENDING_ACTION_TAMPERED",
+        message: "Execution payload hash mismatch. The pending action may have been tampered with.",
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────
+
+function hashExecutionPayloadField(field, value) {
+  return createHash("sha256").update(canonicalExecutionPayloadValue(field, value)).digest("hex");
+}
+
+function canonicalExecutionPayloadValue(field, value) {
+  if (field === "to" || field === "cc" || field === "bcc") {
+    return JSON.stringify(value) ?? "undefined";
+  }
+  return String(value);
+}
 
 function generateId({ accountId, action, targetIds, createdAt }) {
   // 128 bits of random + full SHA-256 → 64 hex + 32 hex = 96 hex chars (384 bits).

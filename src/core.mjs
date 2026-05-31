@@ -1,5 +1,4 @@
 import { getAccount, listPublicAccounts, loadConfig } from "./config.mjs";
-import { createHash } from "node:crypto";
 import { ConnectorError, toSafeError } from "./errors.mjs";
 import {
   assertExplicitAccount,
@@ -19,7 +18,7 @@ import {
   enableEmergencyStop as defaultEnableEmergencyStop,
   disableEmergencyStop as defaultDisableEmergencyStop,
 } from "./emergency-stop.mjs";
-import { confirmPendingAction } from "./pending-actions.mjs";
+import { confirmPendingAction, verifyPendingActionIntegrity } from "./pending-actions.mjs";
 
 const DEFAULT_EMERGENCY_STOP = Object.freeze({
   assertNotEmergencyStopped: defaultAssertNotEmergencyStopped,
@@ -36,6 +35,10 @@ export function createConnector(options = {}) {
 
   function providerFor(accountSelector) {
     const account = getAccount(config, accountSelector);
+    return providerForAccount(account);
+  }
+
+  function providerForAccount(account) {
     const key = account.accountId;
     if (!providerCache.has(key)) {
       providerCache.set(key, {
@@ -660,25 +663,17 @@ export function createConnector(options = {}) {
       const { entry } = result;
       const { action, targetIds } = entry;
 
-      // Verify bound content hasn't been tampered with
-      const expectedHash = createHash("sha256")
-        .update(JSON.stringify({ accountId: entry.accountId, action, targetIds, ...Object.fromEntries(
-          Object.entries(entry.boundContent).filter(([k]) => !k.startsWith("_"))
-        )}))
-        .digest("hex");
-      if (entry.boundContent._contentHash && expectedHash !== entry.boundContent._contentHash) {
-        sharedAuditor().record({ action: entry.action, account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "PENDING_ACTION_TAMPERED", message: "hash mismatch" } });
-        return { ok: false, errorCode: "PENDING_ACTION_TAMPERED", message: "Bound content hash mismatch. The pending action may have been tampered with." };
+      const integrity = verifyPendingActionIntegrity(entry);
+      if (!integrity.ok) {
+        sharedAuditor().record({ action: entry.action, account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: integrity.errorCode, message: integrity.message } });
+        return integrity;
       }
 
-      // Re-run full gate: account resolver (direct accountId lookup)
-      let account = config.accounts.find((a) => a.accountId === entry.accountId);
-      if (!account) {
-        account = config.accounts.find((a) => a.address && a.address.toLowerCase() === String(entry.accountId).toLowerCase());
-      }
+      // Re-run full gate: pending entries store internal accountId, not a selector.
+      const account = config.accounts.find((a) => a.enabled && a.accountId === entry.accountId);
       if (!account) {
         sharedAuditor().record({ action: "email_pending_action_confirm", account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "ACCOUNT_NOT_FOUND", message: "account not found" } });
-        return { ok: false, errorCode: "ACCOUNT_NOT_FOUND", message: "The account for this pending action no longer exists." };
+        return { ok: false, errorCode: "ACCOUNT_NOT_FOUND", message: "The account for this pending action no longer exists or is disabled." };
       }
 
       // permissionsRef broken → CONFIG_ERROR
@@ -754,7 +749,7 @@ export function createConnector(options = {}) {
 
       // Execute the original action
       try {
-        const provEntry = providerFor(entry.accountId);
+        const provEntry = providerForAccount(account);
         // Merge executionPayload (raw content) with boundContent (safe metadata like name, labelId)
         const mergedPayload = { ...entry.boundContent, ...(entry.executionPayload || {}) };
         const execResult = await executeAction(action, account, targetIds, provEntry.provider, mergedPayload, config);

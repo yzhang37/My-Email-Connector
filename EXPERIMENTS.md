@@ -2116,3 +2116,33 @@ Result:
 观察路径和工具副作用：静态源码/测试读取和本实验记录追加；没有运行验证流程，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态，没有读取或写入真实 Keychain。
 
 结果：源码确实支撑 `PLAN.md` / `HIGH_RISK_ACTION_TODO.md` 中保留的这些高风险未闭环项；相反，alias/accountNames 是当前源码/测试已清理到新契约边界，因此 `RESOURCE_WARNING.md` 把它们改为已关闭是合理的。
+
+## 2026-05-31 - Pending confirmation raw payload hash 闭环
+
+背景：用户要求修复 `REPOSITORY_DRIFT_TODO.md` 中第 2 项，也就是 pending confirmation 在 confirm-time 没有重新校验 raw `executionPayload` 的 `to` / `cc` / `bcc` / `subject` / `body` 与已存 hash 是否一致，并要求用严格 unit tests 包住。
+
+动作：在 `src/pending-actions.mjs` 中新增 `verifyPendingActionIntegrity()`，复用同一套 canonical hash 逻辑生成和校验 `_toHash` / `_ccHash` / `_bccHash` / `_subjectHash` / `_bodyHash`；在 `src/core.mjs` 的 `confirmAndExecute()` 中改为 provider 执行前统一调用该完整性校验；在 `test/run-tests.mjs` 中新增 raw field hash mismatch 单元测试和 confirm 流程 tamper 回归测试；同步更新 `PLAN.md`、`REPOSITORY_DRIFT_TODO.md`、`HIGH_RISK_ACTION_TODO.md`、`RESOURCE_WARNING.md` 和 `Per-Account Permissions Plan.md` 中直接描述该缺口的状态。
+
+观察路径和工具副作用：静态源码/文档读取、Markdown 和源码编辑、定向离线测试、`npm run validate` 和 `git diff --check`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：confirm-time 现在会在执行 provider 前重新校验 raw execution payload hash，mismatch 返回并审计 `PENDING_ACTION_TAMPERED`，且错误/审计不包含 raw payload。定向测试 `pending execution payload integrity rejects raw field hash mismatches`、`confirmAndExecute rejects raw execution payload tampering before provider execution`、现有 pending hash/confirmation 测试通过；`npm run validate` 通过 131 个离线测试，`git diff --check` 通过。
+
+## 2026-05-31 - Pending confirmation accountId/provider lookup 闭环
+
+背景：用户要求修复 `REPOSITORY_DRIFT_TODO.md` 中第 1 项，也就是 pending confirm 最终执行阶段调用 `providerFor(entry.accountId)`，把内部 `accountId` 当作 selector 重新解析。
+
+动作：在 `src/core.mjs` 中拆分外部 selector 路径和内部 account object 路径：`providerFor(accountSelector)` 继续委托 `getAccount()` 解析 `accountSelectorRules`，新增 `providerForAccount(account)` 给内部流程创建/复用 provider；`confirmAndExecute()` 的最终执行阶段改为使用已按 enabled exact `accountId` 找到的 account object，不再调用 `providerFor(entry.accountId)`，并移除 address fallback。新增回归测试 `pending confirm resolves provider by internal accountId, not selector text`，账号 `accountId` 不在 `accountSelectorRules` 时仍必须能 confirm 执行；同步更新 `PLAN.md`、`REPOSITORY_DRIFT_TODO.md`、`RESOURCE_WARNING.md` 和 `Per-Account Permissions Plan.md` 中直接描述该缺口的状态。
+
+观察路径和工具副作用：静态源码/文档读取、Markdown 和源码编辑、定向离线测试、`npm run validate` 和 `git diff --check`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：confirm-time provider execution 不再把 `accountId` 当 selector；外部账号选择仍只接受 `accountSelectorRules`。定向测试 `accountId does not participate in selector matching`、`pending confirm resolves provider by internal accountId, not selector text` 和相邻 pending integrity tests 通过；`npm run validate` 通过 132 个离线测试，`git diff --check` 通过。
+
+## 2026-05-31 - HIGH_RISK_ACTION_TODO 完成项迁入 PLAN
+
+背景：用户要求把 `HIGH_RISK_ACTION_TODO.md` 中真正完成的部分检查过时性后全部移动到 `PLAN.md`。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和 `HIGH_RISK_ACTION_TODO.md`；静态核对当前 `src/pending-actions.mjs`、`src/actions.mjs`、`src/core.mjs`、`src/config.mjs`、`src/scope-check.mjs`、`test/run-tests.mjs`、`REPOSITORY_DRIFT_TODO.md`、`RESOURCE_WARNING.md` 和 `Per-Account Permissions Plan.md`。将真正完成的高风险 action 子项迁入 `PLAN.md` 的 Completed State，包括 pending plan hashes、cc/bcc 私有 payload、raw execution payload hash 校验、account object provider execution、64-hex pending id、TTL 清理、raw 内容不外露、configured-scope mapping 回归、provider-scope/config-ref audit、replyAll no fallback、audit truncation metadata、providerSupportedActions 和文档边界。把 `HIGH_RISK_ACTION_TODO.md` 压缩为只保留未完成、证据不足或产品决策项，并同步移除其它文档中仍把 accountId/provider lookup 当作未闭合项的过时表述。
+
+观察路径和工具副作用：静态源码/文档读取、Markdown 编辑、`rg`/`git diff --check` 检查和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`HIGH_RISK_ACTION_TODO.md` 现在没有 `[x]` 完成项，只保留 confirm-time `PERMISSION_DENIED` audit、missing-permissions `CONFIG_ERROR` audit、provider capability pre-run audit、absent-provider-method replyAll 测试、Gmail/Graph provider 语义/live validation、secure-store 写失败直接 fake 注入测试和 `accountPolicyAllowedActions` 产品决策等打开项；`PLAN.md` 承接真正完成的高风险 action 状态；`git diff --check` 通过，`npm run validate` 通过 132 个离线测试。

@@ -7,7 +7,7 @@
 | Phase | 内容 | 状态 | 测试 |
 |---|---|---|---|
 | 1 | 权限模型基础 (permissions.mjs) | ✅ 完成 | 12 新, 76 总 全过 |
-| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 129 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
+| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 132 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
 | 3 | 结构化输出集成到 actions.mjs | 基本完成 | 剩 warning 输出形态统一 |
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
 | 5 | Provider scope check | 当前目标完成 | 配置态 preflight；实授 token scope 验证 deferred |
@@ -402,10 +402,10 @@ confirm pending action
 1. Warning 输出不统一。
    当前运行时使用 `warnings`，旧 `_warnings` 形态已经从源码中消失；剩余缺口是 MCP search/get/message output schema 尚未稳定声明该字段，`INSECURE_LOCAL_PERMISSION_STORE` warning builder 仍分散在 core/action wrapper 中。这不影响 allow/deny 决策，但影响 MCP/CLI 调用方稳定解析，应统一成一个公开字段和共享 builder。
 
-2. 高风险 action 代码面主体已经完成，但 confirm-time raw payload hash、部分 confirm-time gate failure audit、provider capability audit 和 live provider validation 还没全闭环。
+2. 高风险 action 代码面主体已经完成，但部分 confirm-time gate failure audit、provider capability audit 和 live provider validation 还没全闭环。
    当前 MCP/core/provider/CLI 主体已经有 `email_send`、`email_trash`、
    `email_delete_permanent`、`email_reply`、`email_reply_all`、`email_forward`；
-   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。剩余缺口以 `PLAN.md` 的 Current Work 为准：confirm 最终执行仍有 accountId/provider lookup 风险、raw execution payload 还未重新逐字段 hash 校验、部分确认失败和 provider capability 失败 audit 仍需补齐、live Gmail/Microsoft Graph 写操作还没跑，provider-specific 语义仍需实测。
+   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。剩余缺口以 `PLAN.md` 的 Current Work 为准：部分确认失败和 provider capability 失败 audit 仍需补齐，live Gmail/Microsoft Graph 写操作还没跑，provider-specific 语义仍需实测。
 
 3. Audit 覆盖范围已经扩到诊断端点，但还不是生产级审计系统。
    `listAccounts`、`health`、`connectorStatus` 当前会写 audit。剩余问题不是这几个
@@ -418,7 +418,7 @@ confirm pending action
 error outcome，不再预先写 success。CLI 传入的 `enabledBy: "cli"` 会进入
 Emergency Stop 状态和 audit actor。Keychain 写入使用 `add-generic-password -U`，
 不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。`npm run validate` 已恢复
-通过，当前 129 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
+通过，当前 132 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
 Keychain `-U` 语义由本机 `security add-generic-password -h` 帮助输出 grounding。
 
 ### Scope check 当前边界
@@ -540,5 +540,5 @@ CLI 可接受短别名（如 `archive`），但内部必须规范化。
 
 1. Live validation：Gmail/Microsoft Graph 的 send/trash/delete/reply/reply-all/forward
    写操作还没用真实 OAuth 环境验证。
-2. Confirm-time 和 provider capability 审计/绑定缺口：按 `PLAN.md` Current Work 补齐 raw execution payload hash 校验、confirm-time permission/config audit、provider capability audit 和最终 provider lookup。
+2. Confirm-time 和 provider capability 审计/绑定缺口：按 `PLAN.md` Current Work 补齐 confirm-time permission/config audit 和 provider capability audit。
 3. Warning 输出统一：以顶层 `warnings` 为公开字段，同步 MCP schema 并抽出共享 warning builder。

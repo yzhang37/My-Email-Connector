@@ -26,7 +26,7 @@
 - [x] `email_accounts_list` 的 provider capabilities 曾像 read-only：Gmail/Graph 只报 `search/get/live-read`。当前公开字段已改为 `providerSupportedActions`，并覆盖 send/trash/delete/reply/replyAll/forward。
 - [x] 长文档/skill 曾说 read-only、旧 selector 规则、无 write path；当前已同步为 policy-gated named connector actions。
 - [x] TODO 文件本身曾有过时条目，例如 `REPOSITORY_DRIFT_TODO.md` 的部分已修项未关闭；当前已按本轮源码/文档复核同步关闭。
-- [ ] pending confirmation 仍有设计漂移：短 pending id、plan hash、`cc/bcc` 暴露边界已关闭；confirm-time raw payload hash、confirm-time permission/config audit、provider capability audit 和最终 provider 执行阶段 selector/accountId 混用风险仍未闭合。
+- [ ] pending confirmation 仍有设计漂移：短 pending id、plan hash、`cc/bcc` 暴露边界、confirm-time raw payload hash 和最终 provider 执行阶段 selector/accountId 混用风险已关闭；confirm-time permission/config audit 和 provider capability audit 仍未闭合。
 - [ ] provider 高风险项仍有未闭环：Gmail reply/replyAll/forward 语义仍需官方/真实 provider 验证，Graph reply/replyAll/forward 的 `ccRecipients` 参数处理仍未修复，live Gmail/Microsoft Graph 写操作仍未跑过。
 
 ## 最高优先级
@@ -156,12 +156,12 @@
   - 修复：`cc`/`bcc` 当前也只保存在 private execution payload，并返回 hash。
   - 验证：pending plan/safeDetails 回归测试覆盖 raw cc/bcc 不外露。
 
-- [ ] confirm 执行时重新校验 raw execution payload 与 hash。
+- [x] confirm 执行时重新校验 raw execution payload 与 hash。
   - 位置：`src/core.mjs`、`src/pending-actions.mjs`。
   - 问题：旧问题是主要校验 boundContent hash，没有完整重新校验 raw execution payload 字段。
   - 影响：两层 pending 设计没有完全闭合。
-  - 修复：pending plan 当前已经暴露 `toHash` / `ccHash` / `bccHash` / `subjectHash` / `bodyHash`，但 `confirmAndExecute()` 仍只重新校验 safe `boundContent._contentHash`，没有逐字段重新 hash `executionPayload`。
-  - 验证：仍需新增 confirm-time raw payload tamper 回归；现有 `confirm-time tamper detection` 只覆盖 pending id / safe bound content 侧。
+  - 修复：`verifyPendingActionIntegrity()` 当前重新校验 safe `boundContent._contentHash`，也逐字段重新 hash `executionPayload` 的 `to` / `cc` / `bcc` / `subject` / `body` 并同 `_toHash` / `_ccHash` / `_bccHash` / `_subjectHash` / `_bodyHash` 比对；`confirmAndExecute()` 在 provider 执行前调用它。
+  - 验证：`pending execution payload integrity rejects raw field hash mismatches` 和 `confirmAndExecute rejects raw execution payload tampering before provider execution` 覆盖 raw payload tamper。
 
 - [ ] confirm-time gate failure audit 不完整。
   - 位置：`src/core.mjs`。
@@ -233,14 +233,14 @@
   - 问题：旧清单把 missing first run 写成 status-only，但当前 macOS 路径会尝试写入 disabled 记录，写失败返回 `_status: "first-run-write-failed"` 并 fail closed；测试环境使用内存状态。
   - 影响：旧 TODO 与当前行为不一致。
   - 修复：旧 first-run 清单内容和 per-account 计划已按当前行为更新；损坏记录仍不自动修复。
-  - 验证：最近全量验证为 `npm run validate` 129 tests，覆盖 Emergency Stop first-run 写失败和内存隔离。
+  - 验证：最近全量验证为 `npm run validate` 132 tests，覆盖 Emergency Stop first-run 写失败和内存隔离。
 
 - [x] 让 full validation first-run 隔离。
   - 位置：`test/run-tests.mjs`、`PLAN.md`。
   - 问题：旧问题是验证套件可能触达真实 macOS Keychain global permissions/Emergency Stop 记录。
   - 影响：本地测试不够隔离，有副作用风险。
   - 修复：当前 `EMAIL_CONNECTOR_TEST` 下 global permissions 默认使用 memory，测试 helper 也显式设置 memory permissionsRef；Emergency Stop 测试使用内存状态或注入 fake。
-  - 验证：旧 first-run 清单内容已过渡到 `PLAN.md`；最近全量验证为 `npm run validate` 129 tests。
+  - 验证：旧 first-run 清单内容已过渡到 `PLAN.md`；最近全量验证为 `npm run validate` 132 tests。
 
 ## 文档、清单和项目状态漂移
 
@@ -283,7 +283,7 @@
   - 位置：`HIGH_RISK_ACTION_TODO.md`、`src/core.mjs`、`src/providers/*`。
   - 问题：旧问题是该清单需要跟随代码修复实时关闭，避免变成第二份过时计划。
   - 影响：高风险动作修复范围不清。
-  - 修复：当前 `HIGH_RISK_ACTION_TODO.md` 已重新打开 confirm-time permission/missing-permissions audit、raw execution payload hash、provider capability audit 和 absent-provider-method test 等未闭环项；后续仍需随着代码修复再次同步。
+  - 修复：当前 `HIGH_RISK_ACTION_TODO.md` 已关闭 raw execution payload hash；confirm-time permission/missing-permissions audit、provider capability audit 和 absent-provider-method test 等未闭环项仍保持打开。
   - 验证：本轮静态核对 `HIGH_RISK_ACTION_TODO.md` 与 `PLAN.md`、`REPOSITORY_DRIFT_TODO.md`、`src/core.mjs`、`src/pending-actions.mjs` 和测试引用。
 
 - [x] 整理 `PLAN.md` 中历史和当前行为的边界，并退役旧完成日志。
@@ -346,12 +346,12 @@
   - 修复：抽一个统一 action pipeline：resolve account、purpose、Emergency Stop、permissions、scope、dry-run/pending、provider call、audit、warnings、response envelope 都在同一层处理。
   - 验证：search/get/listLabels/write/confirm 的 gate failure 结果和 audit 形态一致。
 
-- [ ] account selector 和 account identity 边界仍在实现层混用。
+- [x] 修正 pending confirmation 最终执行阶段的 account selector / account identity 混用。
   - 位置：`src/core.mjs`、`src/config.mjs`、`src/actions.mjs`。
   - 问题：`providerFor(accountSelector)` 接收 selector；pending confirm 先按 `entry.accountId` 直接查 account，又调用 `providerFor(entry.accountId)`，但设计上 `accountId` 不是 selector rule。
   - 影响：只要 accountId 没有被列入 `accountSelectorRules`，确认执行可能走到错误路径或依赖额外 fallback；身份字段和用户输入字段的边界不牢。
-  - 修复：拆分 `resolveAccountBySelector()` 和 `providerForAccount(account)` / `providerForAccountId(accountId)`；内部流程永远用 account object 或 accountId，不再把 accountId 当 selector。
-  - 验证：accountId 不在 selector rules 时，pending confirm 仍能执行；外部 search/get 仍不能用 accountId 作为 selector，除非显式列入规则。
+  - 修复：`providerFor()` 继续只接收外部 selector 并委托 `getAccount()`；新增 `providerForAccount(account)` 给内部流程使用；`confirmAndExecute()` 最终执行阶段用已解析的 account object 创建 provider，不再调用 `providerFor(entry.accountId)`；confirm 阶段只按 enabled exact accountId 找 pending account。
+  - 验证：`pending confirm resolves provider by internal accountId, not selector text` 覆盖 accountId 不在 selector rules 时 pending confirm 仍能执行；既有 `accountId does not participate in selector matching` 覆盖外部选择仍不能用 accountId。
 
 - [ ] audit 和 pending action 是模块级全局状态，不属于 connector 实例。
   - 位置：`src/audit.mjs`、`src/pending-actions.mjs`、`src/core.mjs`、`test/run-tests.mjs`。
@@ -448,7 +448,7 @@
 
 - [x] 第一批：legacy `alias`、`accountNames`、`writeAllowlist`、无效普通写 `confirm`、死 export、CLI 不可达分支已关闭；剩余相关命中只作为历史记录或当前边界说明阅读。
 - [ ] 第二批：统一 warning envelope 和 MCP search/get/message schema；public policy schema 和 provider capabilities 已关闭。
-- [ ] 第三批：关闭 pending confirmation 的 account identity/provider cache 混用风险、raw execution payload confirm-time hash、confirm-time permission/config audit、provider capability audit，并继续处理 Gmail/Graph provider 语义；pending plan hash 展示、cc/bcc 不外露、replyAll fallback 禁止、bulk audit 截断 metadata 已关闭。
+- [ ] 第三批：关闭 pending confirmation 的 confirm-time permission/config audit、provider capability audit，并继续处理 Gmail/Graph provider 语义；pending plan hash 展示、raw execution payload confirm-time hash、account identity/selector 边界、cc/bcc 不外露、replyAll fallback 禁止、bulk audit 截断 metadata 已关闭。
 - [ ] 第四批：继续处理架构层 config/secure-store I/O 分离和 TODO 清单自洽；secure-store 写入语义与 first-run 隔离旧项已关闭。
 - [ ] 第五批：live Gmail / Microsoft Graph 验证。
 - [ ] 架构批次：建立 action registry + 统一 action pipeline，再让 MCP/CLI/provider/scope/schema 从 registry 派生。

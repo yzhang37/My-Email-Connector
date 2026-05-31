@@ -12,6 +12,7 @@ import { normalizeSnippet, sanitizeMessageBody } from "../src/sanitize.mjs";
 import { ACTIONS, FORBIDDEN_ACTIONS } from "../src/policy.mjs";
 import { MATCH_MARKERS, createNaiveSequenceMatcher } from "../src/sequence-matcher.mjs";
 import { sharedAuditor } from "../src/audit.mjs";
+import { createPendingAction, confirmPendingAction, verifyPendingActionIntegrity } from "../src/pending-actions.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tests = [];
@@ -972,6 +973,35 @@ test("send confirmation binds to/subject/body and executes", async () => {
   );
   const r = await connector.confirmAndExecute(pid);
   assert.equal(r.ok, true, "send confirm should succeed");
+});
+
+test("pending confirm resolves provider by internal accountId, not selector text", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "internal-id-not-selector",
+    provider: "mock",
+    address: "internal-id-not-selector@e.com",
+    accountSelectorRules: ["human mailbox selector"],
+    mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.send"],
+      confirmationRequired: ["message.send"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.sendMessage({
+      account: "human mailbox selector",
+      to: ["recipient@example.com"],
+      subject: "Selector Boundary",
+      body: "Confirm should not re-use accountId as selector.",
+      purpose: "pending confirm account identity boundary regression",
+    }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, true, "confirm should execute even when accountId is not a selector rule");
+  const audit = connector.listAudit();
+  const success = audit.entries.find((e) => e.action === "message.send" && e.account === "internal-id-not-selector@e.com" && e.outcome === "success");
+  assert.ok(success, "confirmed send must audit under the resolved account address");
 });
 
 test("replyAll uses provider.replyAllMessage or falls back", async () => {
@@ -2392,6 +2422,75 @@ test("pending plan includes hashes (toHash, ccHash, bccHash, subjectHash, bodyHa
   assert.ok(!sdStr.includes("carol@x.com"), "safeDetails must not contain raw bcc");
   assert.ok(!sdStr.includes("Secret Subject"), "safeDetails must not contain raw subject");
   assert.ok(!sdStr.includes("Secret Body"), "safeDetails must not contain raw body");
+});
+
+test("pending execution payload integrity rejects raw field hash mismatches", () => {
+  const created = createPendingAction({
+    accountId: "raw_hash_unit",
+    action: "message.send",
+    targetIds: [],
+    purpose: "raw payload hash unit test",
+    boundContent: { targetIds: [] },
+    executionPayload: {
+      to: ["alice@example.com"],
+      cc: ["copy@example.com"],
+      bcc: ["hidden@example.com"],
+      subject: "Original subject",
+      body: "Original body",
+    },
+  });
+  const confirmed = confirmPendingAction(created.pendingActionId);
+  assert.equal(confirmed.ok, true, "test pending action should be retrievable");
+  assert.equal(verifyPendingActionIntegrity(confirmed.entry).ok, true, "untampered entry should pass integrity");
+
+  const cases = [
+    ["to", ["mallory@example.com"]],
+    ["cc", ["mallory-copy@example.com"]],
+    ["bcc", ["mallory-hidden@example.com"]],
+    ["subject", "Tampered subject"],
+    ["body", "Tampered body"],
+  ];
+  for (const [field, value] of cases) {
+    const tampered = {
+      ...confirmed.entry,
+      executionPayload: Object.freeze({ ...confirmed.entry.executionPayload, [field]: value }),
+    };
+    const check = verifyPendingActionIntegrity(tampered);
+    assert.equal(check.ok, false, `${field} mismatch must fail integrity`);
+    assert.equal(check.errorCode, "PENDING_ACTION_TAMPERED", `${field} mismatch must use tamper error`);
+    assert.ok(!JSON.stringify(check).includes("mallory"), `${field} mismatch response must not leak raw payload`);
+    assert.ok(!JSON.stringify(check).includes("Tampered"), `${field} mismatch response must not leak raw payload`);
+  }
+});
+
+test("confirmAndExecute rejects raw execution payload tampering before provider execution", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "raw_tamper", provider: "mock", address: "raw_tamper@e.com",
+    accountSelectorRules: ["raw_tamper"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.send"],
+      confirmationRequired: ["message.send"], deniedActions: [] },
+  }]})});
+  const to = ["alice@example.com"];
+  let pid;
+  await assert.rejects(
+    () => connector.sendMessage({
+      account: "raw_tamper", to, subject: "Original subject", body: "Original body",
+      purpose: "raw payload tamper confirm regression",
+    }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  to[0] = "mallory@example.com";
+
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, false, "confirm must reject changed raw payload");
+  assert.equal(r.errorCode, "PENDING_ACTION_TAMPERED", "confirm must return tamper error");
+
+  const audit = connector.listAudit();
+  const tamperAudit = audit.entries.find((e) => e.action === "message.send" && e.account === "raw_tamper" && e.outcome === "error" && e.error?.code === "PENDING_ACTION_TAMPERED");
+  assert.ok(tamperAudit, "raw payload tamper must be audited under original action");
+  const successAudit = audit.entries.find((e) => e.action === "message.send" && e.account === "raw_tamper@e.com" && e.outcome === "success");
+  assert.equal(successAudit, undefined, "tampered pending action must not reach provider execution");
+  assert.ok(!JSON.stringify(audit.entries).includes("mallory@example.com"), "audit must not leak tampered raw recipient");
 });
 
 test("pending action ID is 64 hex chars (SHA-256)", async () => {
