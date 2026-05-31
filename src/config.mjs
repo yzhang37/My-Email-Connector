@@ -76,7 +76,8 @@ export function normalizeConfig(parsed, baseDir = process.cwd(), options = {}) {
   }
 
   const accountIds = new Set();
-  const accounts = parsed.accounts.map((account) => normalizeAccount(account, accountIds, baseDir));
+  const readStore = options.readSecureStore || readSecureStore;
+  const accounts = parsed.accounts.map((account) => normalizeAccount(account, accountIds, baseDir, readStore));
   const sequenceMatcher = options.sequenceMatcher || DEFAULT_SEQUENCE_MATCHER;
   assertSequenceMatcher(sequenceMatcher);
 
@@ -89,7 +90,7 @@ export function normalizeConfig(parsed, baseDir = process.cwd(), options = {}) {
   };
 }
 
-function normalizeAccount(account, accountIds, baseDir) {
+function normalizeAccount(account, accountIds, baseDir, readStore) {
   if (!account || typeof account !== "object") {
     throw new ConnectorError("Each account must be an object.", { code: "INVALID_ACCOUNT" });
   }
@@ -122,7 +123,7 @@ function normalizeAccount(account, accountIds, baseDir) {
     // permissionsRef takes precedence — read from secure store.
     const ref = account.permissionsRef;
     if (ref.type === "macos-keychain") {
-      const result = readSecureStore(ref.service, ref.account);
+      const result = readStore(ref.service, ref.account);
       if (result.ok) {
         permissions = normalizePermissions(result.data);
         if (permissions) {
