@@ -131,12 +131,13 @@ Hard principles:
 | Account | list configured account IDs, health check, hide secrets | Implemented |
 | Search | per-account search, purpose required, cross-account fail-closed | Implemented |
 | Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
-| High-risk protection | raw request blocked; high-risk writes gated by permissions, allowlist, confirmation, audit | Partially implemented |
-| Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented |
+| High-risk protection | raw request blocked; high-risk writes gated by permissions, allowlist, confirmation, audit | Mostly implemented; Emergency Stop and CLI closure remain |
+| Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented for current command surfaces; in-memory only |
 | Labels / folders | list, create, move messages, remove from inbox without delete | Implemented |
 | Message organization | mark read/unread, star/unstar, archive, move to review/deletion-candidate | Implemented |
 | Drafts | create, list/read, replace, confirm-gated delete | Implemented |
-| High-risk mail actions | send/delete/trash/reply/replyAll/forward through permissions and confirmation | Target decided; implementation drift remains |
+| High-risk mail actions | send/deletePermanent/trash/reply/forward through permissions and confirmation | MCP/core/provider surfaces present; CLI and live validation gaps remain |
+| High-risk mail actions | replyAll through permissions and confirmation | Partially implemented in current worktree; needs scope/test/CLI/provider semantics closure |
 
 ## Architecture / Design Notes
 
@@ -157,10 +158,11 @@ Hard principles:
 - Action registry: `src/policy.mjs` defines named connector capabilities.
   Raw provider requests stay outside the product capability surface. High-risk
   mail actions such as send/delete/trash/reply/forward are connector actions
-  and must be governed by permissions and provider capability checks. Current
-  code still has a stale defensive block list for some of these actions; that
-  is implementation drift, not target behavior. Write actions must appear in
-  `writeAllowlist` to execute.
+  and must be governed by permissions and provider capability checks.
+  `FORBIDDEN_ACTIONS` is only the runtime backstop for `raw.request`; it is not
+  the permission model for high-risk connector actions. Write actions must
+  appear in `writeAllowlist` or per-account permissions, depending on the
+  active policy path, before they can execute.
 - Action dispatch: `src/actions.mjs` wraps every action with policy gate
   (allowlist, raw-request block, dryRun, confirmation) and audit recording.
 - Pending action design follows the same minimum-plaintext-exposure principle
@@ -188,9 +190,11 @@ Hard principles:
   per-account permissions. Send/delete/trash/reply/forward are connector
   actions and must be governed by permissions, confirmation, audit, scope, and
   provider capability checks.
-- 2026-05-28: Implementation completed with policy/audit layer, mock provider
-  with full in-memory state, Gmail and Graph provider API stubs, MCP tool
-  surface, and CLI commands. All features validated offline with 55 tests.
+- 2026-05-28: Historical capability-expansion implementation completed with
+  policy/audit layer, mock provider with full in-memory state, Gmail and Graph
+  provider API stubs, MCP tool surface, and CLI commands. That historical
+  validation was 55 tests; it is superseded by later per-account permissions
+  and high-risk action work.
 - 2026-05-29: Earlier safe-suffix account matching designs were rejected as
   hidden special logic.
 - 2026-05-29: User accepted the updated three-layer matching design documented
@@ -228,11 +232,20 @@ Hard principles:
     of the live token's actually granted scopes. This is acceptable only when
     documented as a local preflight; live granted-scope verification remains
     separate work.
-  - `listAccounts`, `health`, and `connectorStatus` are not audit-recorded.
-    If the product target remains "every command/every action is audited", this
-    is an implementation gap. If the target is narrowed to "mailbox access and
-    mutation actions are audited", update this document first and say that
-    diagnostic endpoints are intentionally excluded.
+  - Emergency Stop is not closed. A 2026-05-30 full test run failed four
+    Emergency Stop tests: `enableEmergencyStop()` appeared to succeed while
+    status stayed disabled. Current code also ignores secure-store write
+    failure in the Emergency Stop write path, so this must be fixed and
+    retested before claiming the safety latch works.
+  - High-risk MCP/core/provider surfaces exist for `email_send`, `email_trash`,
+    `email_delete_permanent`, `email_reply`, and `email_forward`, and raw
+    request is not exposed. Remaining closure work is CLI alignment:
+    `reply`/`forward`/`reply-all` commands are missing, high-risk CLI commands
+    do not have a documented pending-action confirm flow, and live provider
+    validation has not been run.
+  - `replyAll` remains not fully closed. The current worktree has a partial
+    MCP/core route, but scope mapping, tests, CLI surface, and provider-specific
+    semantics still need to be settled before it counts as implemented.
 - Use `npm run test:samples` for the pre-set tokenizer/matcher sample cases and
   `npm run validate` for full regression coverage.
 
@@ -246,8 +259,9 @@ Hard principles:
   binding returned to callers or written into audit data.
 - Audit log is in-memory only. Storage location, retention, format, and
   append-only guarantees are not yet decided for production use.
-- Confirmation UX for MCP and CLI calls uses simple `confirm=true` flag rather
-  than interactive prompts.
+- MCP confirmation uses pending actions via `email_pending_action_confirm`.
+  CLI confirmation for the per-account pending-action flow is not yet aligned
+  with MCP.
 - Draft deletion is confirm-gated but the confirmation is a boolean flag, not a
   challenge-response.
 - Redaction covers obvious tokens, secrets, API keys, and verification codes
@@ -263,24 +277,16 @@ Minimum checks:
 
 - `npm run validate`
 
-Current tests (64):
+Current tests:
 
-- 31 account/read selector and tokenizer tests: config normalization, account
-  selectors, sentence selectors, tokenizer samples, swappable matcher strategy,
-  account-level fail-closed, legacy-alias non-matching, accountId/alias
-  conflict rejection in config and setup, accountNames ignored as a selector
-  field, address/displayName non-matching, search/get message, MCP
-  initialize/list/call, sanitization, Gmail setup.
-- 4 labels/folders: list, create, duplicate, move, remove inbox, allowlist
-  enforcement.
-- 9 organization: mark read/unread, star/unstar, archive, move to review,
-  move to deletion candidate, allowlist enforcement.
-- 7 drafts: create, list, get, replace, delete, confirm gate, allowlist
-  enforcement.
-- 3 policy: forbidden actions list, dry-run, requiresConfirmation.
-- 4 audit: record creation, multiple actions, health count, secret-free.
-- 6 MCP: all expected tools listed, read-only annotations, write annotations,
-  destructive annotation, labels call, audit call.
+- `test/run-tests.mjs` currently declares 112 tests.
+- Last observed full run on 2026-05-30 exited non-zero with four Emergency Stop
+  failures. Do not report `npm run validate` as passing until those failures
+  are fixed or proven to be an isolated harness issue.
+- Coverage now includes selector/tokenizer behavior, permission resolution,
+  scope preflight, pending confirmations, dry-run, audit, MCP tool descriptors,
+  Gmail setup, send confirmation, bulk trash confirmation binding, and
+  permanent-delete confirmation binding.
 
 One-click sample suite:
 
@@ -291,8 +297,9 @@ Future checks:
 
 - Live Gmail/Microsoft Graph smoke test for write operations when real OAuth
   setup is in scope.
-- Negative MCP manifest and CLI tests proving forbidden actions are absent at
-  every layer (partially covered: tool list test confirms absent names).
+- MCP/CLI manifest tests proving raw provider requests are absent at every
+  layer, while accepted high-risk connector actions are exposed only through
+  named policy-gated tools.
 - Redaction tests for additional secret patterns as they emerge.
 
 ## Release / Packaging Notes

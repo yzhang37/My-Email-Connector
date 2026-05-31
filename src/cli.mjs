@@ -236,12 +236,30 @@ export async function runCli(argv) {
       printJson(await connector.sendMessage({ account: options.account, to: options.to ? options.to.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
       return;
     }
+    if (command === "reply") {
+      printJson(await connector.replyMessage({ account: options.account, messageId: options.messageId, threadId: options.threadId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
+    if (command === "reply-all") {
+      printJson(await connector.replyAllMessage({ account: options.account, messageId: options.messageId, threadId: options.threadId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
+    if (command === "forward") {
+      printJson(await connector.forwardMessage({ account: options.account, messageId: options.messageId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
     if (command === "trash") {
       printJson(await connector.trashMessage({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
       return;
     }
     if (command === "delete-permanent") {
       printJson(await connector.deletePermanently({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
+      return;
+    }
+
+    // Pending action confirmation
+    if (command === "confirm") {
+      printJson(await connector.confirmAndExecute(options.id));
       return;
     }
   } catch (error) {
@@ -369,6 +387,9 @@ Audit:
 
 Send / Trash / Delete:
   email-connector send --account mailbox --to emails --subject text --body text --purpose text [--config path]
+  email-connector reply --account mailbox --message-id id --to emails --body text --purpose text [--config path]
+  email-connector reply-all --account mailbox --message-id id --body text --purpose text [--config path]
+  email-connector forward --account mailbox --message-id id --to emails --body text --purpose text [--config path]
   email-connector trash --account mailbox --message-ids ids --purpose text [--config path]
   email-connector delete-permanent --account mailbox --message-ids ids --purpose text [--config path]
 
@@ -376,6 +397,9 @@ Emergency Stop (admin CLI):
   email-connector emergency-stop enable [--reason text] [--config path]
   email-connector emergency-stop disable [--config path]
   email-connector status [--config path]
+
+Pending confirmation:
+  email-connector confirm --id pendingActionId [--config path]
 
 Defaults:
   config path: EMAIL_CONNECTOR_CONFIG or ~/.email-connector/accounts.json
