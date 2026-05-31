@@ -8,6 +8,19 @@ Durable product decisions belong in `PLAN.md`. Workflow rules belong in
 
 Current-state note: this file is intentionally historical. The following clusters have been merged into `PLAN.md` and should not be read as open work or current behavior: early write-allowlist capability expansion, first-run issue discovery/classification/translation/rechecks, Emergency Stop issue-file work and closure, Gmail setup first-run analysis/fix/Keychain smoke, documentation drift sweeps, and DONE/PLAN consolidation. Current product state and validation evidence are in `PLAN.md`.
 
+## 2026-05-31 - 15-Round Architectural Refactoring
+
+Completed 15 rounds of architectural refactoring across 6 areas:
+
+1. Runtime/config boundary: extracted io.mjs (expandHome, resolveConfigPath, readJsonFile, writeJsonFile); policy-resolution.mjs (mergePolicyDefaults, resolveGlobalPermissions); cli-args.mjs (parseArgs, extractFlag)
+2. Action/provider contract: centralized action-registry.mjs (ACTIONS, SCOPE_MAPS, ACTION_META, COMPOSITE_STEPS); provider-manifest.mjs (PROVIDER_MANIFEST, getProviderActions); provider-adapter.mjs (PROVIDER_METHODS, validateProvider); action-consistency.mjs (scope coverage checks)
+3. Runtime pipeline: created pipeline.mjs (runCompositeSteps, buildCompositeSteps); action-executor.mjs (executeAction for confirm path); result-envelope.mjs (success/dryRun/error/compositeEnvelope)
+4. Connector lifecycle: audit.mjs now exports createIsolatedAuditor; auditor is injectable in createConnector; audit-adapter.mjs defines the persistence contract
+5. Composite actions: moveToReview/moveToDeletionCandidate produce per-step partialResults; trashMessage/deletePermanently produce per-target partialResults with ok/error per ID
+6. File split: created mcp-schemas.mjs, mcp-tool-descriptors.mjs, mcp-routes.mjs, cli-dispatch.mjs, cli-args.mjs, connector-helpers.mjs, sanitize-helpers.mjs, error-factory.mjs
+
+All 146 tests passed after every round. No tests were modified.
+
 ## Entry Template
 
 ```text
