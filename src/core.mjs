@@ -583,6 +583,19 @@ export function createConnector(options = {}) {
           }
         }
       });
+      // Per-target audit
+      for (const pr of partialResults) {
+        auditor.record({
+          action: ACTIONS.MESSAGE_TRASH,
+          account: account.address,
+          purpose: input.purpose,
+          targetIds: [pr.targetId],
+          dryRun: false,
+          confirmed: true,
+          outcome: pr.ok ? "success" : "error",
+          error: pr.error,
+        });
+      }
       const isDry = isDryRun(config.policy);
       return { ok: true, trashed: isDry ? 0 : ids.length, dryRun: isDry || undefined, partialResults };
     },
@@ -605,6 +618,19 @@ export function createConnector(options = {}) {
           }
         }
       });
+      // Per-target audit
+      for (const pr of partialResults) {
+        auditor.record({
+          action: ACTIONS.MESSAGE_DELETE_PERMANENT,
+          account: account.address,
+          purpose: input.purpose,
+          targetIds: [pr.targetId],
+          dryRun: false,
+          confirmed: true,
+          outcome: pr.ok ? "success" : "error",
+          error: pr.error,
+        });
+      }
       const isDry = isDryRun(config.policy);
       return { ok: true, deleted: isDry ? 0 : ids.length, dryRun: isDry || undefined, partialResults };
     },
