@@ -301,3 +301,29 @@ Result:
 - Still open: product boundary conflict for send/trash, promote-to-secure-store
   and secure admin writes, raw draft content in pending actions, comprehensive
   audit coverage, and inheritGlobal=false structured-source reporting.
+
+## 2026-05-30 - Permissions Remaining-Gaps Documentation Sync
+
+Context:
+
+- User asked to keep only the unfinished parts after the latest code changes
+  fixed several previously listed permissions-management gaps.
+
+Actions:
+
+- Updated `PLAN.md` and `Per-Account Permissions Plan.md` to remove stale
+  language saying `promote-to-secure-store` is unimplemented.
+- Kept only current remaining work: secure-store error handling and tests,
+  warning output shape, configured-scope-vs-live-scope distinction, and audit
+  coverage scope.
+
+Observation path and harness side effects:
+
+- Documentation-only change based on source inspection of current HEAD. No
+  live provider calls, OAuth access, Keychain reads, or Keychain writes were
+  performed.
+
+Result:
+
+- Documentation now treats secure-store permissions management as partially
+  implemented, not missing, and only lists the unfinished closure work.

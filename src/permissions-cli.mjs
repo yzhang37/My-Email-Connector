@@ -108,11 +108,15 @@ export function permissionsSet(configPath, { accountId, allow, confirm, deny }) 
   if (account.permissionsRef) {
     // Secure store path
     const ref = account.permissionsRef;
-    const perms = readOrInitKeychainPermissions(ref);
+    const { perms: stored, error } = readOrInitKeychainPermissions(ref);
+    if (error) throw error;
+    const perms = stored || { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: [] };
     perms.allowedActions = uniqAppend(perms.allowedActions || [], parseList(allow));
     perms.confirmationRequired = uniqAppend(perms.confirmationRequired || [], parseList(confirm));
     perms.deniedActions = uniqAppend(perms.deniedActions || [], parseList(deny));
-    writeSecureStore(ref.service, ref.account, perms);
+    if (!writeSecureStore(ref.service, ref.account, perms)) {
+      throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
+    }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
   }
 
@@ -137,11 +141,15 @@ export function permissionsUnset(configPath, { accountId, allow, confirm, deny }
 
   if (account.permissionsRef) {
     const ref = account.permissionsRef;
-    const perms = readOrInitKeychainPermissions(ref);
+    const { perms: stored, error } = readOrInitKeychainPermissions(ref);
+    if (error) throw error;
+    const perms = stored || { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: [] };
     if (allow) { const s = new Set(parseList(allow)); perms.allowedActions = (perms.allowedActions || []).filter((a) => !s.has(a)); }
     if (confirm) { const s = new Set(parseList(confirm)); perms.confirmationRequired = (perms.confirmationRequired || []).filter((a) => !s.has(a)); }
     if (deny) { const s = new Set(parseList(deny)); perms.deniedActions = (perms.deniedActions || []).filter((a) => !s.has(a)); }
-    writeSecureStore(ref.service, ref.account, perms);
+    if (!writeSecureStore(ref.service, ref.account, perms)) {
+      throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
+    }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
   }
 
@@ -176,7 +184,11 @@ export function permissionsReset(configPath, { accountId }) {
 
   if (account.permissionsRef) {
     const ref = account.permissionsRef;
-    writeSecureStore(ref.service, ref.account, defaults);
+    const { error } = readOrInitKeychainPermissions(ref);
+    if (error) throw error;
+    if (!writeSecureStore(ref.service, ref.account, defaults)) {
+      throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
+    }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions reset to default in secure store." };
   }
 
@@ -199,7 +211,9 @@ export function permissionsRepair(configPath, { accountId }) {
 
   if (account.permissionsRef) {
     const ref = account.permissionsRef;
-    writeSecureStore(ref.service, ref.account, defaults);
+    if (!writeSecureStore(ref.service, ref.account, defaults)) {
+      throw new ConnectorError("Failed to repair permissions in secure store.", { code: "MIGRATION_FAILED" });
+    }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions repaired in secure store." };
   }
 
@@ -257,9 +271,11 @@ function uniqAppend(existing, additions) {
 
 function readOrInitKeychainPermissions(ref) {
   const result = readSecureStore(ref.service, ref.account);
-  if (result.ok) return result.data;
-  // If not found, start with empty defaults
-  return { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: [] };
+  if (result.ok) return { perms: result.data, error: null };
+  // NOT_FOUND → return null perms (caller should initialize)
+  if (result.error === "NOT_FOUND") return { perms: null, error: null };
+  // Corrupt / unreadable → propagate error
+  return { perms: null, error: new ConnectorError(`Secure store record for ${ref.service} is unreadable: ${result.reason}`, { code: "CONFIG_ERROR" }) };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

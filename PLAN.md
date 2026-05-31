@@ -200,10 +200,13 @@ Hard principles:
 - Open implementation work remains in permissions management. Do not report the
   permissions system as fully complete until these items are either fixed or
   explicitly re-scoped by a product decision:
-  - `permissions promote-to-secure-store` is still not implemented. This is a
-    real Phase 7 gap, not just a caveat, because the plan says secure-store
-    permissions are the target operator boundary.
-  - Warning output shape is inconsistent (`warnings` in some command results,
+  - Secure-store permissions management is implemented only as a partial loop:
+    `promote-to-secure-store` exists, and admin `set` / `unset` / `reset` /
+    `repair` write to Keychain when an account has `permissionsRef`; remaining
+    work is to check secure-store write failures, fail closed instead of
+    silently initializing missing/broken account permission records where
+    inappropriate, and add direct tests for promote/admin secure-store writes.
+  - Warning output shape remains inconsistent (`warnings` in some command results,
     `_warnings` in some read results). This does not change permission
     decisions, but it is a public-output consistency bug.
   - Provider scope checks are config-declared scope preflight checks, not proof

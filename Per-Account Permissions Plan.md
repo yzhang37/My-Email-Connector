@@ -10,9 +10,9 @@
 | 2 | Emergency Stop + connector_status | ✅ 完成 | 6 新, 82 总 全过, live smoke |
 | 3 | 结构化输出集成到 actions.mjs | 进行中 | — |
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
-| 5 | Provider scope check | ✅ 完成 | Gmail scope map, 4 测试 |
-| 6 | Admin CLI: show/evaluate/set/unset | ✅ 完成 | 读写 accounts.json, 86 测试 |
-| 7 | promote-to-secure-store | 未实现 | 需 Keychain 集成 |
+| 5 | Provider scope check | 部分完成 | 配置态 preflight；非实授 token scope 验证 |
+| 6 | Admin CLI: show/evaluate/set/unset | 部分完成 | local/secure 写入主体有了；错误处理和 secure-store 测试待补 |
+| 7 | promote-to-secure-store | 部分完成 | 命令主体有了；错误处理和测试待补 |
 | 8 | 新 MCP tools (send/trash 等) | 待定 | 需 provider 实现 |
 
 ## 核心模型
@@ -387,9 +387,11 @@ confirm pending action
 
 不要把下面这些都包装成"低风险 caveat"。它们的级别不同：
 
-1. `promote-to-secure-store` 未实现。
-   这是 Phase 7 的真实缺口，因为 secure store 是目标权限边界的一部分。本地 JSON
-   权限可以作为 bootstrap 或临时开发路径，但不能被描述成最终权限管理完成。
+1. Secure-store 权限管理还没闭环。
+   `promote-to-secure-store` 命令主体已经存在；账号有 `permissionsRef` 时，
+   admin `set` / `unset` / `reset` / `repair` 也会写 secure store。剩余缺口是：
+   必须检查 secure-store 写入失败；不能在不该初始化时静默创建缺失/损坏的账号权限；
+   还要补 promote 和 admin secure-store 写入的直接测试。
 
 2. Warning 输出不统一。
    当前部分路径返回 `warnings`，部分 read 路径挂在 `_warnings`。这不影响 allow/deny
