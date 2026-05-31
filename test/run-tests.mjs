@@ -10,6 +10,7 @@ import { handleRequest } from "../src/mcp-server.mjs";
 import { normalizeSnippet, sanitizeMessageBody } from "../src/sanitize.mjs";
 import { ACTIONS, FORBIDDEN_ACTIONS } from "../src/policy.mjs";
 import { MATCH_MARKERS, createNaiveSequenceMatcher } from "../src/sequence-matcher.mjs";
+import { sharedAuditor } from "../src/audit.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tests = [];
@@ -57,6 +58,24 @@ function connectorWithAccounts(accounts, policy = {}) {
 
 function writeAllowedConnector(policyOverrides = {}) {
   return mockConnector(policyOverrides);
+}
+
+function emergencyStopTestConnector(emergencyStop) {
+  const config = normalizeConfig({
+    version: 1,
+    policy: { permissionsRef: { type: "test-no-secure-store" } },
+    accounts: [
+      {
+        accountId: "es_test",
+        provider: "mock",
+        address: "es-test@example.com",
+        accountSelectorRules: ["es test"],
+        mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: [] },
+      },
+    ],
+  }, root);
+  return createConnector({ config, emergencyStop });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1092,6 +1111,121 @@ test("emergency stop: disable via admin CLI", () => {
   assert.equal(emergencyStopStatus().enabled, false);
 });
 
+test("emergency stop core: enable forwards enabledBy and audits success after write", () => {
+  sharedAuditor().clear();
+  const calls = [];
+  const connector = emergencyStopTestConnector({
+    assertNotEmergencyStopped() {},
+    emergencyStopStatus() {
+      return { enabled: true, reason: "cli smoke", enabledAt: "2026-05-30T00:00:00.000Z", enabledBy: "cli", source: "test", status: "ok" };
+    },
+    enableEmergencyStop(input) {
+      calls.push(input);
+      return { ok: true, emergencyStop: true, wasAlreadyEnabled: false, message: "enabled" };
+    },
+    disableEmergencyStop() {
+      return { ok: true, emergencyStop: false, wasPreviouslyEnabled: true, message: "disabled" };
+    },
+  });
+
+  const result = connector.enableEmergencyStop({ reason: "cli smoke", enabledBy: "cli" });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, [{ reason: "cli smoke", enabledBy: "cli" }]);
+
+  const entry = connector.listAudit().entries.find((e) => e.action === "email_emergency_stop_enable" && e.purpose === "cli smoke");
+  assert.ok(entry, "enable should be audited");
+  assert.equal(entry.outcome, "success");
+  assert.equal(entry.actor, "cli");
+});
+
+test("emergency stop core: failed enable audits error instead of success", () => {
+  sharedAuditor().clear();
+  const connector = emergencyStopTestConnector({
+    assertNotEmergencyStopped() {},
+    emergencyStopStatus() {
+      return { enabled: false, reason: null, enabledAt: null, enabledBy: null, source: "test", status: "ok" };
+    },
+    enableEmergencyStop() {
+      return { ok: false, emergencyStop: false, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "write failed" };
+    },
+    disableEmergencyStop() {
+      return { ok: true, emergencyStop: false, wasPreviouslyEnabled: false, message: "disabled" };
+    },
+  });
+
+  const result = connector.enableEmergencyStop({ reason: "persist failure", enabledBy: "cli" });
+  assert.equal(result.ok, false);
+
+  const matching = connector.listAudit().entries.filter((e) => e.action === "email_emergency_stop_enable" && e.purpose === "persist failure");
+  assert.equal(matching.length, 1, "failed enable should have exactly one audit record");
+  assert.equal(matching[0].outcome, "error");
+  assert.equal(matching[0].actor, "cli");
+  assert.equal(matching[0].error.code, "EMERGENCY_STOP_PERSIST_FAILED");
+});
+
+test("emergency stop core: failed disable audits error", () => {
+  sharedAuditor().clear();
+  const connector = emergencyStopTestConnector({
+    assertNotEmergencyStopped() {},
+    emergencyStopStatus() {
+      return { enabled: true, reason: "test", enabledAt: "2026-05-30T00:00:00.000Z", enabledBy: "mcp", source: "test", status: "ok" };
+    },
+    enableEmergencyStop() {
+      return { ok: true, emergencyStop: true, wasAlreadyEnabled: false, message: "enabled" };
+    },
+    disableEmergencyStop() {
+      return { ok: false, emergencyStop: true, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "write failed" };
+    },
+  });
+
+  const result = connector.disableEmergencyStop({ disabledBy: "cli" });
+  assert.equal(result.ok, false);
+
+  const entry = connector.listAudit().entries.find((e) => e.action === "email_emergency_stop_disable");
+  assert.ok(entry, "disable failure should be audited");
+  assert.equal(entry.outcome, "error");
+  assert.equal(entry.actor, "cli");
+  assert.equal(entry.error.code, "EMERGENCY_STOP_PERSIST_FAILED");
+});
+
+test("emergency stop core: injected gate reaches action wrapper", async () => {
+  const calls = [];
+  const config = normalizeConfig({
+    version: 1,
+    policy: { permissionsRef: { type: "test-no-secure-store" } },
+    accounts: [
+      {
+        accountId: "es_action",
+        provider: "mock",
+        address: "es-action@example.com",
+        accountSelectorRules: ["es action"],
+        mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: false, allowedActions: ["message.markRead"], confirmationRequired: [], deniedActions: [] },
+      },
+    ],
+  }, root);
+  config.policy._permissionsSource = "secureStore";
+
+  const connector = createConnector({
+    config,
+    emergencyStop: {
+      assertNotEmergencyStopped(tool) { calls.push(tool); },
+      emergencyStopStatus() {
+        return { enabled: false, reason: null, enabledAt: null, enabledBy: null, source: "test", status: "ok" };
+      },
+      enableEmergencyStop() {
+        return { ok: true, emergencyStop: true, wasAlreadyEnabled: false, message: "enabled" };
+      },
+      disableEmergencyStop() {
+        return { ok: true, emergencyStop: false, wasPreviouslyEnabled: false, message: "disabled" };
+      },
+    },
+  });
+
+  await connector.markRead({ account: "es action", messageId: "mock-001", purpose: "verify injected emergency stop gate" });
+  assert.deepEqual(calls, ["message.markRead"]);
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Provider scope check
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1855,6 +1989,7 @@ test("Gmail setup config upsert writes only secret refs", async () => {
     const parsed = JSON.parse(text);
     assert.equal(parsed.accounts[0].accountId, "gmail_test");
     assert.equal(parsed.accounts[0].alias, undefined);
+    assert.deepEqual(parsed.accounts[0].accountSelectorRules, ["gmail_test"]);
     assert.equal(parsed.accounts[0].enabled, true);
     assert.equal(parsed.accounts[0].oauth.clientId, "client-id");
     assert.equal(text.includes("refresh_token"), false);

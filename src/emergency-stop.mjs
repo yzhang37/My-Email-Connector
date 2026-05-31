@@ -62,13 +62,6 @@ function readFromKeychain() {
 }
 
 function writeToKeychain(data) {
-  // Delete existing item first (idempotent write).
-  spawnSync(
-    "security",
-    ["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT],
-    { timeout: 5000 },
-  );
-
   const json = JSON.stringify(data);
   const result = spawnSync(
     "security",
@@ -124,16 +117,20 @@ function readState() {
 }
 
 function writeState(next) {
-  if (!isMacOS()) {
-    writeDevFile(next);
-    return true;
+  try {
+    if (!isMacOS()) {
+      writeDevFile(next);
+      return true;
+    }
+    return writeToKeychain({
+      enabled: next.enabled,
+      reason: next.reason || null,
+      enabledAt: next.enabledAt || null,
+      enabledBy: next.enabledBy || null,
+    });
+  } catch {
+    return false;
   }
-  return writeToKeychain({
-    enabled: next.enabled,
-    reason: next.reason || null,
-    enabledAt: next.enabledAt || null,
-    enabledBy: next.enabledBy || null,
-  });
 }
 
 // ── Dev file fallback (non-macOS) ──────────────────────────────────────────
@@ -201,7 +198,7 @@ export function enableEmergencyStop({ reason, enabledBy = "mcp" } = {}) {
   };
 
   if (!writeState(next)) {
-    return { ok: false, emergencyStop: current.enabled, message: "Failed to persist Emergency Stop state to secure store." };
+    return { ok: false, emergencyStop: current.enabled, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "Failed to persist Emergency Stop state to secure store." };
   }
 
   return {
@@ -219,7 +216,7 @@ export function disableEmergencyStop() {
   const wasEnabled = current.enabled;
 
   if (!writeState(defaultState())) {
-    return { ok: false, emergencyStop: wasEnabled, message: "Failed to persist Emergency Stop state to secure store." };
+    return { ok: false, emergencyStop: wasEnabled, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "Failed to persist Emergency Stop state to secure store." };
   }
 
   return {

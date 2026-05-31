@@ -16,7 +16,13 @@
       "displayName": "Demo mailbox",
       "accountSelectorRules": ["demo", "demo mail"],
       "enabled": true,
-      "mockFile": "../fixtures/mock-mailbox.json"
+      "mockFile": "../fixtures/mock-mailbox.json",
+      "permissions": {
+        "inheritGlobal": true,
+        "allowedActions": ["message.search", "message.get", "labels.list", "draft.list", "draft.get"],
+        "confirmationRequired": [],
+        "deniedActions": []
+      }
     }
   ]
 }

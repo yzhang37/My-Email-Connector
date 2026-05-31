@@ -97,7 +97,7 @@ export async function runGmailSetup(options = {}) {
     process.stdout.write(`Refresh token Keychain service: ${refreshTokenRef.service}\n`);
     process.stdout.write("Next smoke test:\n");
     const commandPath = process.argv[1] || "email-connector";
-    process.stdout.write(`  ${commandPath} search --account ${address} --query "newer_than:7d" --purpose "Live Gmail smoke test."\n`);
+    process.stdout.write(`  ${commandPath} search --account ${accountId} --query "newer_than:7d" --purpose "Live Gmail smoke test."\n`);
   } finally {
     prompt.close();
   }
@@ -161,6 +161,7 @@ export function upsertGmailAccountConfig({ configPath, accountId, alias, address
     provider: "gmail",
     address,
     displayName: address,
+    accountSelectorRules: [id],
     enabled: true,
     oauth: {
       clientId,

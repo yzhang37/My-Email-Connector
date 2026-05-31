@@ -131,13 +131,13 @@ Hard principles:
 | Account | list configured account IDs, health check, hide secrets | Implemented |
 | Search | per-account search, purpose required, cross-account fail-closed | Implemented |
 | Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
-| High-risk protection | raw request blocked; high-risk writes gated by permissions, allowlist, confirmation, audit | Mostly implemented; Emergency Stop and CLI closure remain |
+| High-risk protection | raw request blocked; high-risk writes gated by permissions, allowlist, confirmation, audit | Implemented for current command surfaces; secure-store permissions and live-provider validation gaps remain |
 | Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented for current command surfaces; in-memory only |
 | Labels / folders | list, create, move messages, remove from inbox without delete | Implemented |
 | Message organization | mark read/unread, star/unstar, archive, move to review/deletion-candidate | Implemented |
 | Drafts | create, list/read, replace, confirm-gated delete | Implemented |
-| High-risk mail actions | send/deletePermanent/trash/reply/forward through permissions and confirmation | MCP/core/provider surfaces present; CLI and live validation gaps remain |
-| High-risk mail actions | replyAll through permissions and confirmation | Partially implemented in current worktree; needs scope/test/CLI/provider semantics closure |
+| High-risk mail actions | send/deletePermanent/trash/reply/forward through permissions and confirmation | MCP/core/provider/CLI surfaces present; live provider validation pending |
+| High-risk mail actions | replyAll through permissions and confirmation | MCP/core/provider/CLI surfaces and mock-provider test present; live provider semantics pending |
 
 ## Architecture / Design Notes
 
@@ -190,6 +190,14 @@ Hard principles:
   per-account permissions. Send/delete/trash/reply/forward are connector
   actions and must be governed by permissions, confirmation, audit, scope, and
   provider capability checks.
+- 2026-05-30: User accepted keeping provider scope checks as configured-scope
+  preflight, not live granted-scope verification. The accepted diagnostic model
+  is three-layered: connector permission errors (`PERMISSION_DENIED`,
+  `CONFIRMATION_REQUIRED`, `ACTION_FORBIDDEN`, `CONFIG_ERROR`), configured
+  provider-scope preflight (`PROVIDER_SCOPE_MISSING`), and actual provider
+  failures (`GMAIL_*`, `GRAPH_*`, `OAUTH_REFRESH_FAILED`). Live token scope
+  introspection and provider 401/403 normalization are deferred to avoid
+  overbuilding.
 - 2026-05-28: Historical capability-expansion implementation completed with
   policy/audit layer, mock provider with full in-memory state, Gmail and Graph
   provider API stubs, MCP tool surface, and CLI commands. That historical
@@ -228,24 +236,19 @@ Hard principles:
   - Warning output shape remains inconsistent (`warnings` in some command results,
     `_warnings` in some read results). This does not change permission
     decisions, but it is a public-output consistency bug.
-  - Provider scope checks are config-declared scope preflight checks, not proof
-    of the live token's actually granted scopes. This is acceptable only when
-    documented as a local preflight; live granted-scope verification remains
-    separate work.
-  - Emergency Stop is not closed. A 2026-05-30 full test run failed four
-    Emergency Stop tests: `enableEmergencyStop()` appeared to succeed while
-    status stayed disabled. Current code also ignores secure-store write
-    failure in the Emergency Stop write path, so this must be fixed and
-    retested before claiming the safety latch works.
-  - High-risk MCP/core/provider surfaces exist for `email_send`, `email_trash`,
-    `email_delete_permanent`, `email_reply`, and `email_forward`, and raw
-    request is not exposed. Remaining closure work is CLI alignment:
-    `reply`/`forward`/`reply-all` commands are missing, high-risk CLI commands
-    do not have a documented pending-action confirm flow, and live provider
-    validation has not been run.
-  - `replyAll` remains not fully closed. The current worktree has a partial
-    MCP/core route, but scope mapping, tests, CLI surface, and provider-specific
-    semantics still need to be settled before it counts as implemented.
+  - Emergency Stop source behavior is closed in the current worktree:
+    enable/disable audit is recorded after the persistence result, failed
+    persistence records an error outcome instead of success, CLI `enabledBy`
+    reaches the secure-store state, and the Keychain writer uses
+    `add-generic-password -U` without deleting the old record first. Regression
+    coverage includes fake persistence failure tests plus the Keychain-backed
+    full validation run listed below.
+  - High-risk MCP/core/provider/CLI surfaces exist for `email_send`,
+    `email_trash`, `email_delete_permanent`, `email_reply`,
+    `email_reply_all`, and `email_forward`; CLI also has
+    `confirm --id pendingActionId`. Raw provider request is not exposed.
+    Remaining closure work is live Gmail/Microsoft Graph validation and any
+    provider-specific semantic adjustments discovered there.
 - Use `npm run test:samples` for the pre-set tokenizer/matcher sample cases and
   `npm run validate` for full regression coverage.
 
@@ -259,9 +262,8 @@ Hard principles:
   binding returned to callers or written into audit data.
 - Audit log is in-memory only. Storage location, retention, format, and
   append-only guarantees are not yet decided for production use.
-- MCP confirmation uses pending actions via `email_pending_action_confirm`.
-  CLI confirmation for the per-account pending-action flow is not yet aligned
-  with MCP.
+- MCP confirmation uses pending actions via `email_pending_action_confirm`; CLI
+  confirmation uses `email-connector confirm --id pendingActionId`.
 - Draft deletion is confirm-gated but the confirmation is a boolean flag, not a
   challenge-response.
 - Redaction covers obvious tokens, secrets, API keys, and verification codes
@@ -270,6 +272,9 @@ Hard principles:
   and "Deletion Candidate" but may need per-account customization.
 - Gmail labels and Microsoft Graph folders have different semantics; the
   connector abstracts them but edge cases may surface in live use.
+- Provider scope checks intentionally use configured-scope preflight, not live
+  granted-scope verification. Actual provider authorization failures remain
+  provider-specific errors with safe status/reason details.
 
 ## Test Matrix
 
@@ -279,14 +284,17 @@ Minimum checks:
 
 Current tests:
 
-- `test/run-tests.mjs` currently declares 112 tests.
-- Last observed full run on 2026-05-30 exited non-zero with four Emergency Stop
-  failures. Do not report `npm run validate` as passing until those failures
-  are fixed or proven to be an isolated harness issue.
+- `test/run-tests.mjs` currently declares 116 tests.
+- Last observed full run on 2026-05-30 passed: `npm run validate` completed
+  successfully with all 116 tests, including the Keychain-backed Emergency
+  Stop tests and the new fake persistence-failure audit regressions.
 - Coverage now includes selector/tokenizer behavior, permission resolution,
   scope preflight, pending confirmations, dry-run, audit, MCP tool descriptors,
-  Gmail setup, send confirmation, bulk trash confirmation binding, and
-  permanent-delete confirmation binding.
+  Gmail setup account-selector defaults, send confirmation, bulk trash
+  confirmation binding, and permanent-delete confirmation binding.
+- Offline demo smoke passed with `node ./bin/email-connector.mjs search
+  --config ./config/demo.accounts.json --account demo --query contract
+  --purpose "Find the latest project-related mail."`.
 
 One-click sample suite:
 
@@ -317,3 +325,4 @@ as if they were new.
 - Persistent audit log storage (file, database, or append-only log).
 - Interactive confirmation UX beyond boolean flags.
 - Per-account review/deletion-candidate label configuration.
+- Live granted-scope verification and provider 401/403 error normalization.

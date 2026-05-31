@@ -43,7 +43,7 @@ Run the offline demo:
 node ./bin/email-connector.mjs accounts --config ./config/demo.accounts.json
 node ./bin/email-connector.mjs search \
   --config ./config/demo.accounts.json \
-  --account demo@example.com \
+  --account demo \
   --query contract \
   --purpose "Find the latest project-related mail."
 ```
@@ -144,7 +144,7 @@ Gmail search uses Gmail's native query language. Example:
 
 ```bash
 node ./bin/email-connector.mjs search \
-  --account you@example.com \
+  --account gmail_personal_1 \
   --query "from:alex newer_than:30d" \
   --purpose "Find recent project direction from Alex."
 ```
@@ -232,8 +232,8 @@ query lists recent messages.
 ```bash
 email-connector accounts
 email-connector health
-email-connector search --account you@example.com --query "invoice" --purpose "Find invoice email."
-email-connector get --account you@example.com --id MESSAGE_ID --purpose "Read selected invoice."
+email-connector search --account mailbox-selector --query "invoice" --purpose "Find invoice email."
+email-connector get --account mailbox-selector --id MESSAGE_ID --purpose "Read selected invoice."
 email-connector mcp
 ```
 

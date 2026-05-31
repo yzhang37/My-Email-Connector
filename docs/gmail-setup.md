@@ -61,10 +61,14 @@ After setup:
 
 ```bash
 /Users/l/Source/email-connector/bin/email-connector.mjs search \
-  --account <mailbox-address-or-name> \
+  --account <account-selector-rule> \
   --query "newer_than:7d" \
   --purpose "Live Gmail smoke test."
 ```
+
+The setup wizard adds the chosen account ID as the initial
+`accountSelectorRules` value, so `--account <account-id>` works immediately
+after setup.
 
 ## Notes
 

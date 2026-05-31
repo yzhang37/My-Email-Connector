@@ -99,9 +99,20 @@ export function mergePolicy(policy = {}) {
     } else if (result.error === "NOT_FOUND") {
       // First run: create empty template in secure store.
       const empty = { allowedActions: [], confirmationRequired: [], deniedActions: [] };
-      writeSecureStore(ref.service, ref.account, empty);
-      merged.permissions = normalizeGlobalPermissions(empty);
-      merged._permissionsSource = "secureStore";
+      if (!writeSecureStore(ref.service, ref.account, empty)) {
+        merged.permissions = normalizeGlobalPermissions({});
+        merged._permissionsSource = "secureStore-broken";
+      } else {
+        // Read back and verify
+        const verify = readSecureStore(ref.service, ref.account);
+        if (verify.ok) {
+          merged.permissions = normalizeGlobalPermissions(verify.data);
+          merged._permissionsSource = "secureStore";
+        } else {
+          merged.permissions = normalizeGlobalPermissions({});
+          merged._permissionsSource = "secureStore-broken";
+        }
+      }
     } else {
       // Corrupt / unreadable → fail closed.
       merged.permissions = normalizeGlobalPermissions({});

@@ -711,9 +711,20 @@ function auditEntrySchema() {
       account: { type: "string" },
       purpose: { type: "string" },
       targetIds: { type: "array", items: { type: "string" } },
+      labelId: { type: "string" },
+      labelName: { type: "string" },
+      actor: { type: "string" },
       dryRun: { type: "boolean" },
       confirmed: { type: "boolean" },
       outcome: { type: "string" },
+      error: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          code: { type: "string" },
+          message: { type: "string" },
+        },
+      },
     },
     required: ["timestamp", "action", "outcome"],
   };

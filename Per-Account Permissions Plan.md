@@ -7,13 +7,13 @@
 | Phase | 内容 | 状态 | 测试 |
 |---|---|---|---|
 | 1 | 权限模型基础 (permissions.mjs) | ✅ 完成 | 12 新, 76 总 全过 |
-| 2 | Emergency Stop + connector_status | 未闭环 | 当前 full test 观察到 4 个 Emergency Stop 失败；Keychain 写失败不能静默吞 |
+| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 116 tests 全过；含 Keychain-backed Emergency Stop 测试和写失败审计回归 |
 | 3 | 结构化输出集成到 actions.mjs | 基本完成 | 剩 warning 输出形态统一 |
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
-| 5 | Provider scope check | 部分完成 | 配置态 preflight；非实授 token scope 验证 |
+| 5 | Provider scope check | 当前目标完成 | 配置态 preflight；实授 token scope 验证 deferred |
 | 6 | Admin CLI: show/evaluate/set/unset | 部分完成 | local/secure 写入主体有了；错误处理和 secure-store 测试待补 |
 | 7 | promote-to-secure-store | 部分完成 | 命令主体有了；错误处理和测试待补 |
-| 8 | MCP tools (label/folder、邮件状态整理、草稿、send/delete/trash/reply/forward 等) | 主体已实现，未全闭环 | MCP/core/provider 主体有了；剩 replyAll、CLI pending confirm、live validation、Emergency Stop 回归 |
+| 8 | MCP tools (label/folder、邮件状态整理、草稿、send/delete/trash/reply/forward 等) | 主体已实现，未全闭环 | MCP/core/provider/CLI 主体有了；剩 live validation 和 provider 语义实测 |
 
 ## 核心模型
 
@@ -411,27 +411,41 @@ confirm pending action
    当前部分路径返回 `warnings`，部分 read 路径挂在 `_warnings`。这不影响 allow/deny
    决策，但影响 MCP/CLI 调用方稳定解析，应统一成一个公开字段。
 
-3. Scope check 是配置态 preflight，不是实授 token scope 证明。
-   当前检查依赖账号配置里的 `oauth.scope`。这可以防止"配置上明显缺 scope"的情况，
-   但不能证明 live token 实际授予了这些 scope。文档和状态报告里必须叫
-   "configured-scope preflight"，不能叫"actual granted-scope verification"。
+3. 高风险 action 主体已上，但 live provider validation 还没全闭环。
+   当前 MCP/core/provider/CLI 主体已经有 `email_send`、`email_trash`、
+   `email_delete_permanent`、`email_reply`、`email_reply_all`、`email_forward`；
+   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。剩余缺口是：
+   live Gmail/Microsoft Graph 写操作还没跑，provider-specific 语义仍需实测。
 
-4. Emergency Stop 还没有闭环。
-   2026-05-30 的 full test 观察到四个 Emergency Stop 失败：
-   `enableEmergencyStop()` 之后状态仍然是 disabled。当前代码路径还存在写
-   secure store 失败被忽略的风险。修复前不能把 Emergency Stop 说成完成。
-
-5. 高风险 action 主体已上，但还没全闭环。
-   当前 MCP/core/provider 主体已经有 `email_send`、`email_trash`、
-   `email_delete_permanent`、`email_reply`、`email_forward`；MCP 没有
-   `raw.request`。剩余缺口是：`replyAll` 还没有完整 scope/test/CLI/provider
-   语义闭环；CLI 缺 `reply` / `forward` / `reply-all` 和 pending-action confirm
-   流程；live Gmail/Microsoft Graph 写操作还没跑。
-
-6. Audit 覆盖范围已经扩到诊断端点，但还不是生产级审计系统。
+4. Audit 覆盖范围已经扩到诊断端点，但还不是生产级审计系统。
    `listAccounts`、`health`、`connectorStatus` 当前会写 audit。剩余问题不是这几个
    端点缺 audit，而是 audit 仍是内存日志，且所有前置 gate / 配置错误是否都必须审计
    还需要继续收口。
+
+### 已收口：Emergency Stop
+
+当前代码在 secure-store 写入之后才记录 enable/disable audit；写失败记录
+error outcome，不再预先写 success。CLI 传入的 `enabledBy: "cli"` 会进入
+Emergency Stop 状态和 audit actor。Keychain 写入使用 `add-generic-password -U`，
+不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。`npm run validate` 已恢复
+通过，当前 116 tests 全绿。
+
+### Scope check 当前边界
+
+Provider scope check 当前只做 **configured-scope preflight**，也就是读取账号配置
+里的 `oauth.scope` 判断配置上是否明显缺少所需 scope。它不尝试证明 live access
+token 当前实际授予了哪些 scope。
+
+这是当前接受的边界，不作为当前未闭环项追修。原因是现有三层诊断已经足够自用：
+
+1. connector 本地权限拒绝：`PERMISSION_DENIED` / `CONFIRMATION_REQUIRED` /
+   `ACTION_FORBIDDEN` / `CONFIG_ERROR`
+2. 配置态 provider scope 明显不足：`PROVIDER_SCOPE_MISSING`
+3. provider 真调用失败：`GMAIL_*` / `GRAPH_*` / `OAUTH_REFRESH_FAILED`
+
+Live granted-scope verification 和 provider 401/403 错误归一化是 deferred idea，
+不是当前实现目标。文档和状态报告不能把 configured-scope preflight 写成
+"actual granted-scope verification"。
 
 ### CONFIG_ERROR
 
@@ -533,13 +547,8 @@ CLI 可接受短别名（如 `archive`），但内部必须规范化。
 
 ## 未闭环
 
-1. Emergency Stop：Keychain 写失败必须 fail closed / 报错，不能显示成功但状态不变；
-   相关测试必须恢复通过。
-2. `replyAll`：当前只能算部分进入 MCP/core，仍需补 scope mapping、CLI、测试和
-   provider 语义说明。
-3. CLI：补齐 `reply` / `forward` / `reply-all`，并提供 pending-action confirm
-   命令或明确的二阶段确认流程。
-4. Live validation：Gmail/Microsoft Graph 的 send/trash/delete/reply/forward
+1. Live validation：Gmail/Microsoft Graph 的 send/trash/delete/reply/reply-all/forward
    写操作还没用真实 OAuth 环境验证。
-5. Secure-store permissions 管理：补 promote/admin secure-store 写入测试和写失败
+2. Secure-store permissions 管理：补 promote/admin secure-store 写入测试和写失败
    错误处理。
+3. Warning 输出统一：把 `warnings` / `_warnings` 收敛成一个公开字段。

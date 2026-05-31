@@ -134,3 +134,35 @@ Offline CLI smoke tests for `accounts` and `labels` passed with demo config.
 Caveat: live Gmail and Microsoft Graph provider write operations were not run.
 Mock provider exercises all write paths. Provider adapter code follows the
 respective API documentation but live OAuth validation remains pending.
+
+## 2026-05-30 - Emergency Stop Audit And Attribution Closure
+
+Fixed the Emergency Stop enable/disable audit path so audit records are written
+after the persistence result is known. Persistence failures now produce error
+audit entries instead of false success records, and CLI `enabledBy: "cli"` is
+preserved through core into the Emergency Stop state and audit actor.
+
+The Keychain writer no longer deletes the old Emergency Stop record before
+calling `security add-generic-password -U`, so a failed write does not first
+erase the previous safety-latch state.
+
+Validation: `npm run validate` passed with 116 tests, including the
+Keychain-backed Emergency Stop tests and fake persistence-failure regression
+tests for enable/disable audit behavior.
+
+Caveat: live Gmail and Microsoft Graph provider writes were not run for this
+change.
+
+## 2026-05-30 - Demo And Gmail Setup Selector Drift Closure
+
+Aligned onboarding artifacts with the closed-world account selector model.
+The demo README now uses `--account demo`, `config/demo.accounts.json` includes
+the read-only permissions needed for demo mailbox commands, and Gmail setup
+writes the chosen account ID into `accountSelectorRules` so its generated smoke
+test works immediately.
+
+Validation: `npm run validate` passed with 116 tests, including an assertion
+that Gmail setup writes `accountSelectorRules`. The offline demo smoke command
+returned one mock result for `--account demo --query contract`.
+
+Caveat: live Gmail OAuth setup and live Gmail search were not run.

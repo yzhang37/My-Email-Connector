@@ -13,12 +13,25 @@ import { createProvider } from "./providers/index.mjs";
 import { SecretResolver, publicSecretRef } from "./secrets.mjs";
 import { actionWrapper } from "./actions.mjs";
 import { sharedAuditor } from "./audit.mjs";
-import { assertNotEmergencyStopped, emergencyStopStatus, enableEmergencyStop, disableEmergencyStop } from "./emergency-stop.mjs";
+import {
+  assertNotEmergencyStopped as defaultAssertNotEmergencyStopped,
+  emergencyStopStatus as defaultEmergencyStopStatus,
+  enableEmergencyStop as defaultEnableEmergencyStop,
+  disableEmergencyStop as defaultDisableEmergencyStop,
+} from "./emergency-stop.mjs";
 import { confirmPendingAction } from "./pending-actions.mjs";
+
+const DEFAULT_EMERGENCY_STOP = Object.freeze({
+  assertNotEmergencyStopped: defaultAssertNotEmergencyStopped,
+  emergencyStopStatus: defaultEmergencyStopStatus,
+  enableEmergencyStop: defaultEnableEmergencyStop,
+  disableEmergencyStop: defaultDisableEmergencyStop,
+});
 
 export function createConnector(options = {}) {
   const config = options.config || loadConfig(options.configPath);
   const secretResolver = options.secretResolver || new SecretResolver();
+  const emergencyStop = options.emergencyStop || DEFAULT_EMERGENCY_STOP;
   const providerCache = new Map();
 
   function providerFor(accountSelector) {
@@ -34,7 +47,7 @@ export function createConnector(options = {}) {
   }
 
   function guard(methodName) {
-    assertNotEmergencyStopped(methodName);
+    emergencyStop.assertNotEmergencyStopped(methodName);
   }
 
   function buildWarnings(account) {
@@ -64,6 +77,27 @@ export function createConnector(options = {}) {
     } catch { /* audit failure shouldn't break execution */ }
   }
 
+  function auditEmergencyStopResult({ action, purpose, actor, result }) {
+    const ok = result?.ok === true;
+    const record = {
+      action,
+      account: "-",
+      purpose,
+      targetIds: [],
+      dryRun: false,
+      confirmed: true,
+      outcome: ok ? "success" : "error",
+      actor,
+    };
+    if (!ok) {
+      record.error = {
+        code: result?.errorCode || "EMERGENCY_STOP_OPERATION_FAILED",
+        message: result?.message || "Emergency Stop operation failed.",
+      };
+    }
+    sharedAuditor().record(record);
+  }
+
   function wrap({ action, account, purpose, confirm = false, pendingParams = {} }) {
     // CONFIG_ERROR if permissionsRef is set but secure store is broken
     if (account.permissionsSource === "secureStore-broken") {
@@ -84,6 +118,7 @@ export function createConnector(options = {}) {
       provider: account.provider,
       grantedScopes: account.oauth?.scope ? account.oauth.scope.split(/\s+/) : undefined,
       pendingParams,
+      assertNotEmergencyStopped: emergencyStop.assertNotEmergencyStopped,
     });
   }
 
@@ -544,7 +579,7 @@ export function createConnector(options = {}) {
     connectorStatus() {
       sharedAuditor().record({ action: "email_connector_status", account: "-", purpose: "connector status", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return {
-        emergencyStop: emergencyStopStatus(),
+        emergencyStop: emergencyStop.emergencyStopStatus(),
         configPath: config.path || null,
         accounts: config.accounts.map((a) => ({
           accountId: a.accountId,
@@ -555,13 +590,28 @@ export function createConnector(options = {}) {
       };
     },
 
-    enableEmergencyStop({ reason } = {}) {
-      sharedAuditor().record({ action: "email_emergency_stop_enable", account: "-", purpose: reason || "emergency stop", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
-      return enableEmergencyStop({ reason });
+    enableEmergencyStop({ reason, enabledBy } = {}) {
+      const actor = enabledBy || "mcp";
+      const result = emergencyStop.enableEmergencyStop({ reason, enabledBy: actor });
+      auditEmergencyStopResult({
+        action: "email_emergency_stop_enable",
+        purpose: reason || "emergency stop",
+        actor,
+        result,
+      });
+      return result;
     },
 
-    disableEmergencyStop() {
-      return disableEmergencyStop();
+    disableEmergencyStop({ disabledBy } = {}) {
+      const actor = disabledBy || "cli";
+      const result = emergencyStop.disableEmergencyStop();
+      auditEmergencyStopResult({
+        action: "email_emergency_stop_disable",
+        purpose: "emergency stop disable",
+        actor,
+        result,
+      });
+      return result;
     },
 
     // ── Pending action confirmation ────────────────────────────────────

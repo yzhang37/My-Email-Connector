@@ -732,3 +732,557 @@ Result:
   `replyMessage`, which is not proof of true reply-all semantics.
 - Scope check remains configured-scope preflight, not live token granted-scope
   verification.
+
+## 2026-05-30 - Local Permission Vs Provider Denial Explanation Check
+
+Context:
+
+- User asked whether the connector already distinguishes local permission
+  denial from provider-side tool/API denial.
+
+Actions:
+
+- Re-read `AGENTS.md`, current `PLAN.md`, and recent `EXPERIMENTS.md`.
+- Inspected `src/actions.mjs`, `src/policy.mjs`, `src/scope-check.mjs`,
+  `src/providers/gmail.mjs`, `src/providers/microsoft-graph.mjs`,
+  `src/providers/oauth.mjs`, and `src/http-client.mjs`.
+
+Observation path and harness side effects:
+
+- Source inspection only.
+- No live provider calls, OAuth access, Keychain reads, Keychain writes, or test
+  harness execution were performed.
+
+Result:
+
+- Local connector permission decisions use connector errors such as
+  `PERMISSION_DENIED`, `CONFIRMATION_REQUIRED`, `ACTION_FORBIDDEN`, and
+  `CONFIG_ERROR`, with safe decision metadata.
+- Configured provider-scope preflight uses `PROVIDER_SCOPE_MISSING`.
+- Actual provider API failures are still distinguishable by provider-specific
+  codes such as `GMAIL_SEND_FAILED`, `GRAPH_SEND_FAILED`, or
+  `OAUTH_REFRESH_FAILED`, with safe status/reason fields, but they are not yet
+  normalized into a single live-granted-scope error class.
+
+## 2026-05-30 - Live Granted Scope Verification Deferred
+
+Context:
+
+- User agreed that pursuing live granted-scope verification now would overbuild
+  the connector.
+
+Actions:
+
+- Updated `PLAN.md` and `Per-Account Permissions Plan.md`.
+
+Observation path and harness side effects:
+
+- Documentation edits only.
+- No live provider calls, OAuth access, Keychain reads, Keychain writes, or test
+  harness execution were performed.
+
+Result:
+
+- Configured-scope preflight is now documented as the accepted current target,
+  not an open implementation gap.
+- The accepted diagnostic model remains three-layered: local connector
+  permission errors, configured provider-scope preflight, and actual provider
+  failures.
+- Live granted-scope verification and provider 401/403 error normalization are
+  explicitly deferred.
+
+## 2026-05-30 - Whole Repository Drift Review After ReplyAll Fix
+
+Context:
+
+- User asked what problems and documentation drift remain across the whole
+  repository after the latest code-writer claims.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and
+  `Per-Account Permissions Plan.md`.
+- Inspected current git status, latest commits, `src/core.mjs`,
+  `src/actions.mjs`, `src/pending-actions.mjs`, `src/policy.mjs`,
+  `src/scope-check.mjs`, `src/cli.mjs`, provider adapters, tests, `README.md`,
+  `DONE.md`, and current plan documents.
+- Ran static syntax checks for `src/core.mjs`, `src/cli.mjs`, and
+  `src/mcp-server.mjs`.
+- Ran `npm run test:samples`.
+- Listed MCP high-risk/status tools through `tools/list`.
+
+Observation path and harness side effects:
+
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- No full validation was run because the full test harness can touch real macOS
+  Keychain Emergency Stop and permissions records.
+- `npm run test:samples` ran only the three tokenizer/matcher sample tests and
+  did not validate Emergency Stop, Keychain writes, or live providers.
+
+Result:
+
+- Latest code has `replyAll` in the configured-scope map, provider adapters,
+  MCP tool list, CLI, and at least one mock-provider test, so older docs saying
+  it lacks scope/provider/CLI/test closure are stale.
+- Documentation still claims CLI reply/forward/reply-all and pending confirm
+  are missing, even though `src/cli.mjs` now exposes them.
+- Emergency Stop source-level write failure handling improved, but docs still
+  describe the older write-failure bug as current and the full Keychain-backed
+  validation has not been rerun.
+- Remaining code concerns include false-success Emergency Stop audit ordering,
+  lost CLI `enabledBy`, shallow/incomplete pending-action hash binding and plan
+  hashes not being returned, `cc`/`bcc` not moved out of safe pending metadata,
+  pending-confirm gate failures without audit records, global first-run
+  secure-store write failure not checked, and warning output shape drift.
+
+## 2026-05-30 - Fixed-Checklist Repository Audit
+
+Context:
+
+- User challenged the review quality after repeated incremental discoveries and
+  asked why each pass kept finding new issues.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and current git log.
+- Audited the repository using a fixed checklist: action registry, MCP surface,
+  CLI surface, provider surface, permission/secure-store path, Emergency Stop,
+  pending confirmation, audit coverage, tests, and documentation drift.
+- Inspected `src/core.mjs`, `src/actions.mjs`, `src/pending-actions.mjs`,
+  `src/policy.mjs`, `src/permissions.mjs`, `src/permissions-cli.mjs`,
+  `src/secure-store.mjs`, `src/emergency-stop.mjs`, `src/config.mjs`,
+  `src/cli.mjs`, `src/mcp-server.mjs`, all provider adapters, tests, `README.md`,
+  docs under `docs/`, `PLAN.md`, and `Per-Account Permissions Plan.md`.
+- Ran syntax checks for all `bin/**/*.mjs` and `src/**/*.mjs` files with
+  `node --check`.
+- Ran `npm run test:samples`.
+
+Observation path and harness side effects:
+
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- Full `npm run validate` was not run in this pass because the full test suite
+  includes Emergency Stop and secure-store paths that can touch real macOS
+  Keychain state.
+- `npm run test:samples` validates only the three account-selector sample tests.
+
+Result:
+
+- Current HEAD is `5e5b1e6`; code has moved beyond several earlier review
+  conclusions.
+- Source surfaces for named high-risk actions are now broadly present:
+  `message.send`, `message.trash`, `message.deletePermanent`, `message.reply`,
+  `message.replyAll`, and `message.forward` are in the action registry, provider
+  adapters, MCP descriptors, and CLI commands. `raw.request` remains absent from
+  MCP and provider command surfaces.
+- Remaining current issues are not the older `replyAll`/CLI absence claims.
+  They are narrowed to Emergency Stop audit/attribution, pending confirmation
+  binding/output semantics, audit gaps for some confirmation failures, secure
+  store first-run/error handling, legacy allowlist wording/code drift,
+  misleading provider capability metadata, live-provider semantic validation,
+  and stale docs.
+
+## 2026-05-30 - Emergency Stop Audit Attribution Fix
+
+Context:
+
+- User identified two concrete Emergency Stop bugs: core recorded
+  `email_emergency_stop_enable` audit success before the Keychain write result
+  was known, and CLI passed `enabledBy: "cli"` but core dropped it before
+  calling the Emergency Stop state writer.
+- User also asked for a repository-wide drift check, including docs.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, and recent `EXPERIMENTS.md`.
+- Inspected Emergency Stop code paths in `src/core.mjs`,
+  `src/emergency-stop.mjs`, `src/cli.mjs`, `src/audit.mjs`,
+  `src/mcp-server.mjs`, tests, and current docs.
+- Used the read-only `security add-generic-password -h` output to ground the
+  external-owned macOS `security` fact that `-U` updates an existing item when
+  present.
+- Changed Emergency Stop audit to record after enable/disable persistence
+  results; failed persistence now records an error outcome.
+- Preserved CLI `enabledBy` through core and recorded Emergency Stop audit
+  actor.
+- Removed delete-before-add from the Emergency Stop Keychain writer and added
+  explicit `EMERGENCY_STOP_PERSIST_FAILED` failure codes.
+- Added fake persistence-failure regression tests that do not use the
+  Emergency Stop Keychain record.
+- Updated `PLAN.md`, `Per-Account Permissions Plan.md`, and `DONE.md` to remove
+  stale Emergency Stop, replyAll, CLI-confirm, and test-count claims.
+
+Observation path and harness side effects:
+
+- Source inspection used `rg`, `sed`, and `git diff`.
+- `security add-generic-password -h` was read-only and exited with usage status
+  2; no Keychain record was read or written by that grounding action.
+- `node --check` was run for edited modules and then for all `src`, `bin`, and
+  `test` `.mjs` files; syntax checks do not execute connector code.
+- `node test/run-tests.mjs --grep "emergency stop core:"` ran only the new fake
+  Emergency Stop core tests. Those tests use a non-macOS permissionsRef type to
+  avoid global secure-store reads/writes and inject a fake Emergency Stop API,
+  so they do not touch the Emergency Stop Keychain record.
+- `npm run validate` was run with user-approved escalation because the existing
+  full suite writes the macOS Keychain Emergency Stop record. It also exercises
+  the current secure-store-backed permissions paths used by existing tests.
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+
+Result:
+
+- `npm run validate` passed: 116 tests.
+- Emergency Stop enable/disable audit no longer records false success on
+  persistence failure.
+- CLI attribution reaches Emergency Stop state as `enabledBy: "cli"` and audit
+  actor as `cli`.
+- Emergency Stop Keychain writes no longer delete the old record before the
+  update attempt.
+- Remaining repository-wide gaps are narrowed to live Gmail/Microsoft Graph
+  write validation, secure-store permissions management write-failure/admin
+  tests, warning output shape unification, production audit persistence, and
+  pending-action payload/binding hardening already tracked in `PLAN.md`.
+
+## 2026-05-30 - First-Run Repository Audit
+
+Context:
+
+- User flagged that global permissions first-run calls `writeSecureStore()` but
+  does not check the return value, then asked for a whole-repository first-run
+  audit.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and
+  `Per-Account Permissions Plan.md`.
+- Inspected first-run and bootstrap paths across `src/policy.mjs`,
+  `src/secure-store.mjs`, `src/config.mjs`, `src/permissions-cli.mjs`,
+  `src/emergency-stop.mjs`, `src/core.mjs`, `src/actions.mjs`,
+  `src/pending-actions.mjs`, `src/cli.mjs`, `src/gmail-setup.mjs`,
+  `test/run-tests.mjs`, `README.md`, `docs/`, and `config/`.
+- Searched the repository for first-run, secure-store, permission-ref,
+  emergency-stop, config bootstrap, and Keychain write paths.
+- Ran static syntax checks for all `src/**/*.mjs` and `bin/**/*.mjs` files.
+- Ran `npm run test:samples`.
+
+Observation path and harness side effects:
+
+- Source/static review plus syntax checks and sample tests only.
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- No intentional Keychain read/write was run. The syntax checks do not execute
+  module bodies beyond parser validation. `npm run test:samples` selected only
+  tokenizer/matcher sample tests.
+- Full `npm run validate` was not run because the full suite can touch real
+  macOS Keychain records for global permissions and Emergency Stop.
+
+Result:
+
+- Global permissions first-run still ignores `writeSecureStore()` failure and
+  marks the in-memory policy as `secureStore` even if the empty template was not
+  persisted.
+- Global permissions first-run has no read-after-write verification, and
+  `loadConfig()` / `normalizeConfig()` can mutate secure-store state during
+  otherwise read-like commands or tests.
+- Emergency Stop first-run does not actually auto-create the missing record
+  despite the plan text; status remains `first-run` until a later enable/disable
+  write. Current source changes now make enable/disable return an
+  `EMERGENCY_STOP_PERSIST_FAILED` error and make core audit based on that result
+  while preserving the caller actor, but the missing-record first-run creation
+  behavior is still not implemented or Keychain-validated.
+- Account `permissionsRef` missing records fail closed at runtime, but admin
+  `set`, `unset`, and `reset` initialize missing secure-store records silently
+  instead of requiring an explicit repair path or clearly reporting that a
+  secure record was absent.
+- Existing global permission records with missing fields are normalized in
+  memory without writing a repaired record or emitting the documented
+  `GLOBAL_PERMISSIONS_REPAIRED` warning.
+- The full validation harness is not first-run isolated: many tests call
+  `normalizeConfig()` with the default global secure-store path, and Emergency
+  Stop tests can write the real macOS Keychain record.
+- Guided Gmail first-run setup creates an account without
+  `accountSelectorRules`, then prints a smoke test using the Gmail address as
+  `--account`; under the current closed-world selector contract, that smoke test
+  will not resolve the new account unless the user manually adds a selector
+  rule.
+- README/demo onboarding is also stale for first run: documented demo/live
+  commands use email addresses as selectors while the demo config's selector
+  rules do not include those addresses, and `config/demo.accounts.json` lacks
+  mandatory account permissions for mailbox commands.
+- The shared secure-store write helper used by permissions deletes the existing
+  item before adding the replacement and returns only a boolean, so a failed add
+  can remove the previous permissions record and callers cannot report a safe
+  failure reason. The current Emergency Stop write path no longer uses that
+  delete-before-add pattern.
+
+## 2026-05-31 - Provider Capability Metadata Explanation
+
+Context:
+
+- User asked what the review note about stale provider capability output means.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and inspected
+  `src/config.mjs`, provider adapters, core, MCP, CLI, and tests for capability
+  and high-risk action surfaces.
+
+Observation path and harness side effects:
+
+- Read-only shell inspection only.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, provider
+  mutation, or validation harness execution were performed.
+
+Result:
+
+- Confirmed that `listPublicAccounts()` still reports static read-only
+  capabilities for non-mock providers while Gmail/Graph provider surfaces now
+  expose named write methods such as send, trash, reply, replyAll, and forward.
+
+## 2026-05-31 - Warning Output Shape Explanation
+
+Context:
+
+- User asked what the inconsistent warning output shape means and what impact it
+  has: write paths return `warnings`, while some read paths attach `_warnings`.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and inspected
+  `src/actions.mjs`, `src/core.mjs`, `src/cli.mjs`, `src/mcp-server.mjs`, and
+  warning-related tests.
+
+Observation path and harness side effects:
+
+- Read-only shell inspection only before this log update.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, provider
+  mutation, or validation harness execution were performed.
+
+Result:
+
+- Confirmed this is a public-output contract consistency bug: write-style action
+  wrappers expose top-level `warnings`, search exposes top-level `warnings`,
+  while message/draft/label read-style results can embed `_warnings` in the
+  returned business object.
+- The issue does not alter policy allow/deny decisions, provider execution, or
+  audit recording, but callers that only inspect one warning field can miss the
+  insecure local permission warning on the other path.
+
+## 2026-05-31 - Whole Repository Stale/Inconsistent Surface Audit
+
+Context:
+
+- User asked for a global repository pass to find stale, inconsistent, and
+  repository-drift issues.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and inspected code,
+  tests, examples, skills, and docs across the repository.
+- Cross-checked account selector behavior, Gmail setup output, public account
+  capabilities, per-account permissions, pending confirmations, MCP schemas,
+  CLI help, provider surfaces, and documentation.
+- Ran static syntax checks with `find src bin test -name '*.mjs' -exec node
+  --check {} \;`.
+
+Observation path and harness side effects:
+
+- Static/source/document inspection plus Node syntax parsing only.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, provider
+  mutation, full validation, or test harness execution were performed.
+- Full `npm run validate` was not run in this pass because the suite includes
+  Emergency Stop / secure-store paths that can touch real macOS Keychain state.
+
+Result:
+
+- Found multiple current drift classes: setup/demo selector and permissions
+  mismatch, pending-confirm accountId/selector mismatch, stale provider
+  capability metadata, stale allowlist/read-only docs, MCP schema/result
+  mismatches, warning output shape drift, pending-action binding/output drift,
+  secure-store write semantics risks, provider parameter drift, stale plan
+  status, and test helper masking of missing-permissions config failures.
+
+## 2026-05-31 - Demo And Gmail Setup Selector Drift Fix
+
+Context:
+
+- Follow-up from the repository-wide drift pass: README/demo commands used
+  email addresses as selectors, while current account resolution accepts only
+  explicit `accountSelectorRules` or sentences containing those rules.
+- `config/demo.accounts.json` also lacked the mandatory read permissions needed
+  for demo mailbox commands.
+
+Actions:
+
+- Updated README demo and CLI examples to use explicit mailbox selectors rather
+  than mailbox addresses.
+- Added read-only permissions to `config/demo.accounts.json`.
+- Updated Gmail setup to write the chosen account ID into
+  `accountSelectorRules` and to print a smoke test using that account ID.
+- Added a Gmail setup regression assertion for the generated selector rule.
+- Updated `docs/gmail-setup.md`, `PLAN.md`, and `DONE.md`.
+
+Observation path and harness side effects:
+
+- Source/document inspection used `rg`, `sed`, and direct file reads.
+- `npm run validate` was rerun with user-approved escalation because the
+  existing full suite writes the macOS Keychain Emergency Stop record and uses
+  current secure-store-backed permissions paths.
+- The offline demo smoke command was run with user-approved escalation because
+  loading the demo config can read or initialize the global permissions
+  Keychain record. It used the mock provider only; no live Gmail/Microsoft
+  Graph/OAuth calls were made.
+
+Result:
+
+- `npm run validate` passed: 116 tests.
+- The offline demo smoke command returned one mock result for account selector
+  `demo` and query `contract`.
+- Gmail setup now creates an immediately usable explicit selector rule based on
+  the configured account ID.
+
+## 2026-05-31 - Whole Repository High-Risk Action Audit
+
+Context:
+
+- User asked whether there are any remaining vulnerabilities related to
+  high-risk operations across the whole repository.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, current git status,
+  and current worktree diffs.
+- Inspected high-risk action surfaces across `src/policy.mjs`, `src/actions.mjs`,
+  `src/pending-actions.mjs`, `src/core.mjs`, `src/mcp-server.mjs`,
+  `src/cli.mjs`, provider adapters, permission/secure-store code,
+  Emergency Stop, audit handling, tests, examples, docs, and the local skill.
+- Checked official Gmail and Microsoft Graph documentation for the external
+  scope and reply/forward semantics needed to assess provider-specific risks.
+- Ran syntax checks for the high-risk source files and the targeted
+  `node test/run-tests.mjs --grep "emergency stop core"` regression tests.
+- Ran `npm run test:samples` earlier in this audit turn.
+
+Observation path and harness side effects:
+
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- No provider mailbox mutation was performed.
+- Full `npm run validate` was not run because the full suite includes direct
+  Emergency Stop / secure-store paths that can touch real macOS Keychain state.
+- `npm run test:samples` is not a high-risk validation pass; although previous
+  notes treated it as account-selector-only, current test helpers can still load
+  normal config policy and may touch the global permissions secure-store path.
+- Source files changed in the worktree during the audit; the final findings use
+  the current worktree state, including the in-progress Emergency Stop audit
+  fixes.
+
+Result:
+
+- Confirmed that `raw.request` is still absent from MCP/CLI/provider command
+  surfaces and remains the only permanently forbidden action.
+- Confirmed current Emergency Stop source changes now audit enable/disable after
+  the persistence result and preserve actor attribution in the tested injected
+  core path.
+- Remaining high-risk issues are concentrated in pending-action token strength,
+  pending payload lifetime/binding/output semantics, confirm-failure audit gaps,
+  Gmail permanent-delete scope mapping, provider semantic gaps for reply-all,
+  provider capability failure audit/standardization, bulk high-risk audit
+  truncation, stale safety docs, and global permissions first-run secure-store
+  write handling.
+
+## 2026-05-31 - First-Run Issue Checklist File
+
+Context:
+
+- User asked to write the first-run issues into a new Markdown file with every
+  item as an unfinished `- [ ]` checklist entry.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, and recent `EXPERIMENTS.md`.
+- Checked current worktree status and re-inspected the current Gmail setup,
+  README demo, docs smoke-test, and demo config state before writing the new
+  checklist, because concurrent edits had already closed some previously
+  reported first-run onboarding items.
+- Added `FIRST_RUN_ISSUES.md`.
+
+Observation path and harness side effects:
+
+- Documentation-only change.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, provider
+  mutation, or validation harness execution were performed.
+
+Result:
+
+- `FIRST_RUN_ISSUES.md` now tracks the still-open first-run issues as unchecked
+  checklist items.
+
+## 2026-05-31 - Repository Drift TODO Document
+
+Context:
+
+- User asked to write the previously reported stale/inconsistent repository
+  issues into a new Markdown file with every item marked incomplete using
+  `- [ ]`.
+
+Actions:
+
+- Created `REPOSITORY_DRIFT_TODO.md` as an unchecked checklist of the drift
+  issues and validation follow-ups from the audit.
+
+Observation path and harness side effects:
+
+- Documentation edit only.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, provider
+  mutation, code execution, or validation harness execution were performed.
+
+Result:
+
+- The drift backlog now exists as a separate Markdown checklist; all issue and
+  validation items are intentionally unchecked.
+
+## 2026-05-31 - Provider Capability TODO Detail
+
+Context:
+
+- User clarified that the detailed `listPublicAccounts()` stale capability
+  explanation should also be written into the new checklist document.
+
+Actions:
+
+- Expanded `REPOSITORY_DRIFT_TODO.md` with a dedicated unchecked provider
+  capability metadata section.
+
+Observation path and harness side effects:
+
+- Documentation edit only.
+- No code execution, validation harness execution, live provider calls,
+  Keychain reads/writes, or mailbox mutation were performed.
+
+Result:
+
+- The checklist now explicitly records the stale `providerCapabilities()`
+  output, the provider methods that make it misleading, and the requirement to
+  keep provider-supported actions distinct from per-account policy allowance.
+
+## 2026-05-31 - High-Risk Action TODO Document
+
+Context:
+
+- User asked to write the pending-confirmation issues and the broader
+  high-risk action audit findings into a new Markdown file, with every item as
+  an unfinished `- [ ]` checklist entry.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, current git status,
+  and the list of existing Markdown files.
+- Added `HIGH_RISK_ACTION_TODO.md`.
+
+Observation path and harness side effects:
+
+- Documentation-only change.
+- No code execution, validation harness execution, live Gmail/Microsoft
+  Graph/OAuth calls, Keychain reads/writes, or mailbox mutation were performed.
+
+Result:
+
+- `HIGH_RISK_ACTION_TODO.md` now tracks the pending confirmation, audit,
+  provider semantics/scope, secure-store, surface documentation, and validation
+  follow-up items as unchecked checklist entries.

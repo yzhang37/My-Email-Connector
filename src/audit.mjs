@@ -44,6 +44,10 @@ function sanitizeEntry(entry) {
     safe.labelName = entry.labelName;
   }
 
+  if (entry.actor) {
+    safe.actor = String(entry.actor).slice(0, 80);
+  }
+
   safe.dryRun = entry.dryRun === true;
   safe.confirmed = entry.confirmed !== false;
   safe.outcome = entry.outcome || "unknown";
