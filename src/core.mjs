@@ -487,6 +487,20 @@ export function createConnector(options = {}) {
       return { ok: true, trashed: isDry ? 0 : ids.length, dryRun: isDry || undefined };
     },
 
+    async deletePermanently(input) {
+      requirePurpose(input.purpose, config.policy);
+      guard("email_delete_permanent");
+      const ids = input.messageIds || [];
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_DELETE_PERMANENT, account, purpose: input.purpose, pendingParams: { messageIds: ids } });
+      if (!provider.deletePermanent) throw new ConnectorError("Permanent delete not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      for (const id of ids) {
+        await w.run([id], () => provider.deletePermanent({ id }));
+      }
+      const isDry = isDryRun(config.policy);
+      return { ok: true, deleted: isDry ? 0 : ids.length, dryRun: isDry || undefined };
+    },
+
     // ── Emergency Stop ─────────────────────────────────────────────────
 
     connectorStatus() {
@@ -753,6 +767,11 @@ async function executeAction(action, account, targetIds, provider, payload = {},
     case "message.trash":
       for (const tid of (payload.messageIds || targetIds)) {
         if (tid) await provider.trashMessage({ id: tid });
+      }
+      return { ok: true, action, targetIds };
+    case "message.deletePermanent":
+      for (const tid of (payload.messageIds || targetIds)) {
+        if (tid) await provider.deletePermanent({ id: tid });
       }
       return { ok: true, action, targetIds };
     default:

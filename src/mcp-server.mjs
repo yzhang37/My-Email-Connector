@@ -115,6 +115,7 @@ async function callTool(connector, params) {
     // Send / trash
     email_send: () => connector.sendMessage(args).then(toolResult),
     email_trash: () => connector.trashMessage(args).then(toolResult),
+    email_delete_permanent: () => connector.deletePermanently(args).then(toolResult),
 
     // Emergency Stop & status
     email_emergency_stop_enable: () =>
@@ -488,6 +489,14 @@ function sendTrashToolDescriptors() {
     {
       name: "email_trash", title: "Move messages to trash",
       description: "Move messages to trash. Requires message.trash in allowedActions.",
+      inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageIds", "purpose"], properties: { account: { type: "string" }, messageIds: { type: "array", items: { type: "string" } }, purpose: { type: "string" } } },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
+    },
+    {
+      name: "email_delete_permanent", title: "Permanently delete messages",
+      description: "Permanently delete messages. Requires message.deletePermanent in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageIds", "purpose"], properties: { account: { type: "string" }, messageIds: { type: "array", items: { type: "string" } }, purpose: { type: "string" } } },
       outputSchema: { type: "object", additionalProperties: true },
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
