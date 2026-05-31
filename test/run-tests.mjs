@@ -2608,6 +2608,34 @@ test("confirm-time scope failure audits under original action", async () => {
   assert.ok(scopeAudit, "scope failure must be audited under original action (message.send)");
 });
 
+test("confirm-time PERMISSION_DENIED audits under original action", async () => {
+  const okConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_perm", provider: "mock", address: "ct_perm@e.com",
+    accountSelectorRules: ["ct_perm"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"],
+      confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => okConnector.star({ account: "ct_perm", messageId: "mock-001", purpose: "permission denied audit regression" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  const deniedConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_perm", provider: "mock", address: "ct_perm@e.com",
+    accountSelectorRules: ["ct_perm"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: [],
+      confirmationRequired: [], deniedActions: ["message.star"] },
+  }]})});
+  sharedAuditor().clear();
+  const r = await deniedConnector.confirmAndExecute(pid);
+  assert.equal(r.ok, false, "confirm should fail when permission is denied at confirm time");
+  assert.equal(r.errorCode, "PERMISSION_DENIED", "failure should be permission denied");
+  const audit = deniedConnector.listAudit();
+  const permissionAudit = audit.entries.find((e) => e.action === "message.star" && e.account === "ct_perm@e.com" && e.outcome === "error" && e.error?.code === "PERMISSION_DENIED");
+  assert.ok(permissionAudit, "PERMISSION_DENIED must be audited under original action (message.star)");
+});
+
 test("confirm-time CONFIG_ERROR audits under original action", async () => {
   // Account with permissionsRef set to unknown type → CONFIG_ERROR
   const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{

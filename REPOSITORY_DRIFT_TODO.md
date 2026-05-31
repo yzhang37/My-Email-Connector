@@ -14,5 +14,5 @@
 
 ## 验证备注
 
-- [x] 2026-05-31 最近一次 `npm run validate` 通过 134 个离线测试。
+- [x] 2026-05-31 最近一次 `npm run validate` 通过 135 个离线测试。
 - [ ] Live Gmail 或 Microsoft Graph 写验证仍未运行。

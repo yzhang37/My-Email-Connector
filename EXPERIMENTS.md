@@ -2156,3 +2156,13 @@ Result:
 观察路径和工具副作用：静态源码/文档读取、Markdown 和源码编辑、定向离线测试、`npm run validate` 和 `git diff --check`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：warning 公开字段统一为顶层 `warnings`；MCP warning-capable output schema 已声明该字段；`INSECURE_LOCAL_PERMISSION_STORE` 只由 `src/warnings.mjs` 生成，单测扫描 `src/core.mjs` 和 `src/actions.mjs` 防止重复手写；定向 warning/schema 测试通过 4 个，`npm run validate` 通过 134 个离线测试，`git diff --check` 通过。
+
+## 2026-05-31 - 高风险 audit 1：confirm-time PERMISSION_DENIED
+
+背景：用户要求逐项修复 `HIGH_RISK_ACTION_TODO.md` 中 5 个高风险 audit 缺口；第 1 项是 confirm-time `PERMISSION_DENIED` 必须写 audit。
+
+动作：修改 `src/core.mjs` 的 `confirmAndExecute()` 权限重检分支：pending action 已找到且原始 action 已知时，如果 `assertWriteAllowed()` 在确认阶段返回非 `CONFIRMATION_REQUIRED` 错误，先按原始 action 写入 error audit，再返回失败。新增 `confirm-time PERMISSION_DENIED audits under original action` 回归测试，模拟 pending 创建后同一账号权限变成 denied。同步勾选 `HIGH_RISK_ACTION_TODO.md` 第 1 项，并更新 `PLAN.md` / 相关验证数字。
+
+观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "confirm-time PERMISSION_DENIED|confirm-time scope failure|confirm-time CONFIG_ERROR"` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：confirm-time `PERMISSION_DENIED` 会以原始 action 写入 error audit；定向 3 个 confirm-time 测试通过；`npm run validate` 通过 135 个离线测试。

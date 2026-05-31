@@ -683,6 +683,16 @@ export function createConnector(options = {}) {
           if (e.code === "CONFIRMATION_REQUIRED") {
             // User already confirmed via pendingActionId — proceed.
           } else {
+            sharedAuditor().record({
+              action: entry.action,
+              account: account.address,
+              purpose: entry.purpose,
+              targetIds,
+              dryRun: false,
+              confirmed: false,
+              outcome: "error",
+              error: toSafeError(e),
+            });
             return {
               ok: false,
               errorCode: e.code || "PERMISSION_DENIED",
