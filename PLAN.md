@@ -38,11 +38,14 @@ Hard principles:
   allows it.
 - Raw provider requests are permanently blocked at every exposed layer: MCP
   manifest, CLI, provider adapter, and runtime policy.
-- High-risk connector actions such as send, delete, trash, forward, reply, and
-  replyAll are explicit connector capabilities and must be controlled by
-  account permissions, allowlists, dry-run, confirmation, audit, provider
-  scopes, and provider capability checks.
-- Write actions require explicit inclusion in `writeAllowlist`.
+- Write and high-risk connector actions use the same three-layer safety model:
+  per-account permissions first, pending confirmation only when the permission
+  decision is `CONFIRM`, and provider capability/scope/execution errors last.
+- Per-account permissions are the active permission model:
+  `deniedActions` blocks first, `confirmationRequired` creates a pending action,
+  `allowedActions` allows direct execution, and unset actions fail closed.
+  Legacy `writeAllowlist` fields may still exist as cleanup residue but are not
+  the active permission model.
 - Provider OAuth scopes must be least-privilege where possible. Gmail setup
   reads `gmail.readonly`; operators who enable write actions must broaden
   scopes intentionally.
@@ -50,18 +53,19 @@ Hard principles:
 ## Goals
 
 - Preserve the existing account, search, and read behavior.
-- Policy-mediated write actions protected by account permissions, allowlist,
-  dry-run, confirmation, audit, provider scopes, and provider capability
-  checks.
+- Policy-mediated write actions protected by per-account permissions, dry-run,
+  optional confirmation, audit, configured provider-scope preflight, provider
+  capability checks, and safe provider error reporting.
 - Label/folder capabilities: list, create, move messages, remove from inbox
   without permanent deletion.
 - Message organization: mark read/unread, star/unstar, archive, and move to
   operator-defined review or deletion-candidate locations.
 - Draft capabilities: create, list/read, replace draft content, and
   confirm-gated draft deletion.
-- High-risk mail actions: send, delete, trash, reply, replyAll, and forward are
-  connector actions, not raw provider calls. They must go through the same
-  permission, confirmation, audit, and scope gates as other writes.
+- High-risk mail actions such as send, delete, trash, reply, replyAll, and
+  forward are connector actions, not raw provider calls. They are never raw
+  API passthroughs and must use the same three-layer safety model as other
+  writes.
 - Expose only policy-filtered MCP tools and CLI commands; do not expose raw
   provider APIs.
 - Keep offline validation strong, with live Gmail/Microsoft validation only
@@ -84,8 +88,8 @@ Hard principles:
   containing one configured account rule. `accountId` is a stable machine
   identifier and output field, not a selector rule. `address` and
   `displayName` are metadata only and do not participate in selector matching.
-  Legacy `alias` config is accepted only as a compatibility source for
-  `accountId`; it does not participate in selector matching.
+  Legacy `alias` is not a supported selector or account-id compatibility field
+  in the current config path.
 - Target account matching design is documented in `中文规则.md`: rules and
   search text are normalized and compiled into symbol sequences containing
   tokens plus explicit `space`, `punctuation_splitter`, and `script_boundary`
@@ -103,19 +107,18 @@ Hard principles:
 - Message reads prefer metadata, headers, and snippets. Body reads are
   explicit, account-scoped, and message-id-scoped.
 - Write actions require explicit account selection, explicit target ids, a
-  purpose, and policy allowlist approval. They support dry-run and
-  requires-confirmation behavior before state changes.
-- Pending confirmations use two distinct layers: safe confirmation binding and
-  private execution payload. The confirmation binding stores only metadata and
-  hashes, such as `accountId`, `action`, target ids, recipient hashes,
-  `subjectHash`, and `bodyHash`. The execution payload stores the raw provider
-  parameters needed to run the action, such as draft recipients, subject, and
-  body, but only in private process memory. Raw execution payloads must not be
-  returned through MCP/CLI, included in `plan` or audit records, written to
-  config, logs, fixtures, or pending-action persistence, or exposed as safe
-  details. They are TTL-bound and single-use, and must be deleted after confirm
-  success, confirm failure, expiry, cancellation, or process exit. Hashes
-  provide integrity binding, not confidentiality.
+  purpose, and per-account permission approval before any provider call.
+  `deniedActions` and unset actions stop before pending confirmation or provider
+  execution.
+- Pending confirmation is only the second layer when the permission decision is
+  `CONFIRM`. It binds safe metadata and hashes to a private, in-memory execution
+  payload; raw recipients, subject, body, and similar provider parameters must
+  not appear in MCP/CLI output, audit records, config, logs, fixtures, or safe
+  details. Pending actions are TTL-bound and single-use.
+- Provider checks and provider execution are the final layer. The connector may
+  run configured-scope preflight, but it does not claim live granted-scope
+  verification; actual Gmail, Graph, OAuth, or provider authorization failures
+  remain safe provider errors.
 - Raw provider requests do not exist as MCP tools, CLI commands, provider
   operations, or raw passthrough escape hatches.
 - Every action (read or write) is recorded in the audit trail with timestamp,
@@ -129,7 +132,7 @@ Hard principles:
 | Account | list configured account IDs, health check, hide secrets | Implemented |
 | Search | per-account search, purpose required, cross-account fail-closed | Implemented |
 | Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
-| High-risk protection | raw request blocked; high-risk writes gated by permissions, allowlist, confirmation, audit | Implemented for current command surfaces; secure-store permissions and live-provider validation gaps remain |
+| High-risk protection | raw request blocked; high-risk writes gated by per-account permissions, confirmation, audit | Implemented for current command surfaces; secure-store permissions and live-provider validation gaps remain |
 | Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented for current command surfaces; in-memory only |
 | Labels / folders | list, create, move messages, remove from inbox without delete | Implemented |
 | Message organization | mark read/unread, star/unstar, archive, move to review/deletion-candidate | Implemented |
@@ -142,7 +145,7 @@ Hard principles:
 - `accountId` is the safe stable config identifier used for provider routing,
   audit records, outputs, and recommended secret reference names.
 - User-facing calls use only configured selector rules. `address`,
-  `displayName`, legacy `alias`, and `accountId` do not become
+  `displayName`, `accountId`, and any stray legacy `alias` field do not become
   implicit selector rules.
 - `accountSelectorRules` are explicit account rules supplied by the operator. Rule
   tokenization represents boundaries as explicit symbols: `MeeBoss Internal`
@@ -154,22 +157,18 @@ Hard principles:
   runtime matching uses KMP, but the connector can inject another strategy such
   as the included naive sequence matcher.
 - Action registry: `src/policy.mjs` defines named connector capabilities.
-  Raw provider requests stay outside the product capability surface. High-risk
-  mail actions such as send/delete/trash/reply/forward are connector actions
-  and must be governed by permissions and provider capability checks.
-  `FORBIDDEN_ACTIONS` is only the runtime backstop for `raw.request`; it is not
-  the permission model for high-risk connector actions. Write actions must
-  appear in `writeAllowlist` or per-account permissions, depending on the
-  active policy path, before they can execute.
+  Raw provider requests stay outside the product capability surface.
+  `FORBIDDEN_ACTIONS` is only the runtime backstop for `raw.request`; high-risk
+  connector actions are controlled by per-account permissions, pending
+  confirmation when configured, audit, provider capability checks, and provider
+  execution errors.
 - Action dispatch: `src/actions.mjs` wraps every action with policy gate
-  (allowlist, raw-request block, dryRun, confirmation) and audit recording.
+  (per-account permissions, raw-request block, dryRun, confirmation) and audit
+  recording.
 - Pending action design follows the same minimum-plaintext-exposure principle
   used by local secret-handling systems: plaintext may exist only when required
   for execution, for the shortest practical lifetime, and outside observable
-  outputs. If pending actions are ever persisted, raw execution payloads require
-  a separate encrypted-at-rest design with authenticated metadata binding, or
-  the confirm call must resubmit the raw content and compare it with the stored
-  hashes before execution.
+  outputs.
 - Audit: `src/audit.mjs` provides an in-memory trail with timestamp, action,
   account, purpose, target ids, dry-run/confirmation, and outcome.
 - MCP and CLI surfaces are derived from named connector capabilities, not from
@@ -188,6 +187,11 @@ Hard principles:
   per-account permissions. Send/delete/trash/reply/forward are connector
   actions and must be governed by permissions, confirmation, audit, scope, and
   provider capability checks.
+- 2026-05-31: User clarified the relationship between delete permissions and
+  pending confirmation: per-account permissions are the first layer and can
+  prohibit delete/trash entirely; pending confirmation is only the second layer
+  when the permission decision is `CONFIRM`.
+- 2026-05-31: User accepted the Gmail setup first-run cleanup direction with one constraint: do not introduce a Transaction/transaction abstraction. The implementation should use upfront validation, staged final config construction, delayed/minimized Keychain writes where practical, and explicit failure reporting or cleanup guidance instead of a transaction layer or rollback framework.
 - 2026-05-30: User accepted keeping provider scope checks as configured-scope
   preflight, not live granted-scope verification. The accepted diagnostic model
   is three-layered: connector permission errors (`PERMISSION_DENIED`,
@@ -211,9 +215,9 @@ Hard principles:
   `src/sequence-matcher.mjs`. Default matching uses KMP; tests also cover the
   injected naive matcher.
 - 2026-05-29: The stable machine identifier field is renamed to `accountId`.
-  Legacy `alias` config is accepted only for compatibility and does not
-  participate in account selector matching. Conflicting `accountId` and
-  `alias` values fail closed.
+  Legacy `alias` config was compatibility-only during the transition and did
+  not participate in account selector matching; the current config path uses
+  `accountId`.
 - 2026-05-29: The explicit selector-rule field is renamed to
   `accountSelectorRules`. Legacy `accountNames` field was removed.
 - 2026-05-29: `address` and `displayName` were removed from compiled selector
@@ -248,10 +252,11 @@ Hard principles:
     Remaining work is live Gmail/Microsoft Graph validation and any
     provider-specific semantic adjustments discovered there.
   - Documentation drift for README CLI coverage, architecture selector/write
-    path notes, and Gmail OAuth onboarding notes has been refreshed to match
-    current code surfaces. Validation for this documentation-only alignment was
-    `npm run validate` with 117 tests passing; live provider validation remains
-    pending.
+    path notes, Gmail OAuth onboarding notes, current selector compatibility,
+    security/skill read-only wording, and test-count references has been
+    refreshed to match current code surfaces. Documentation-only validation used
+    static source reads, CLI help, stale-text searches, and test declaration
+    counting; live provider validation remains pending.
 - Use `npm run test:samples` for the pre-set tokenizer/matcher sample cases and
   `npm run validate` for full regression coverage.
 
@@ -260,13 +265,11 @@ Hard principles:
 - Live Gmail and Microsoft Graph write operations have not been validated with
   real OAuth setup. Provider adapter code follows documented APIs but live
   testing remains pending.
-- Current pending-action implementation must stay aligned with the two-layer
-  design above. Raw draft content must not live inside the safe confirmation
-  binding returned to callers or written into audit data.
+- Pending-action implementation must stay aligned with the safety model above:
+  it is not a substitute for per-account denial, and raw execution payloads
+  must not leak into observable outputs.
 - Audit log is in-memory only. Storage location, retention, format, and
   append-only guarantees are not yet decided for production use.
-- MCP confirmation uses pending actions via `email_pending_action_confirm`; CLI
-  confirmation uses `email-connector confirm --id pendingActionId`.
 - Draft deletion is confirm-gated but the confirmation is a boolean flag, not a
   challenge-response.
 - Redaction covers obvious tokens, secrets, API keys, and verification codes
@@ -277,7 +280,8 @@ Hard principles:
   connector abstracts them but edge cases may surface in live use.
 - Provider scope checks intentionally use configured-scope preflight, not live
   granted-scope verification. Actual provider authorization failures remain
-  provider-specific errors with safe status/reason details.
+  provider-specific errors with safe status/reason details; they are not local
+  scope-mapping blockers.
 
 ## Test Matrix
 
@@ -287,10 +291,13 @@ Minimum checks:
 
 Current tests:
 
-- `test/run-tests.mjs` currently declares 117 tests.
+- `test/run-tests.mjs` currently declares 129 tests.
 - Latest observed full run passed: `npm run validate` completed successfully
-  with all 117 tests, including memory-isolated Emergency Stop tests and the
-  new fake persistence-failure audit regressions.
+  with all 129 tests, including memory-isolated Emergency Stop tests,
+  fake persistence-failure audit regressions, and 8 new HIGH_RISK_ACTION_TODO
+  regression tests (pending plan hashes, cc/bcc safety, pending action ID
+  entropy, confirm-time audit coverage, truncation metadata, scope mapping,
+  and replyAll no-fallback).
 - Validation caveat: Emergency Stop tests are now isolated from the operator's
   real Emergency Stop Keychain record, but current config normalization paths
   can still read or initialize the global permissions Keychain record during
@@ -298,7 +305,10 @@ Current tests:
 - Coverage now includes selector/tokenizer behavior, permission resolution,
   scope preflight, pending confirmations, dry-run, audit, MCP tool descriptors,
   Gmail setup account-selector defaults, send confirmation, bulk trash
-  confirmation binding, and permanent-delete confirmation binding.
+  confirmation binding, permanent-delete confirmation binding, pending plan
+  hash safety, cc/bcc exposure prevention, pendingActionId entropy, confirm-time
+  gate failure audit, audit truncation metadata, static scope mapping
+  completeness, and replyAll no-fallback verification.
 - Offline demo smoke passed with `node ./bin/email-connector.mjs search
   --config ./config/demo.accounts.json --account demo --query contract
   --purpose "Find the latest project-related mail."`.
@@ -330,6 +340,6 @@ as if they were new.
 - Background inbox monitoring or recurring digests.
 - Multi-person/open-source contribution process.
 - Persistent audit log storage (file, database, or append-only log).
-- Interactive confirmation UX beyond boolean flags.
+- Interactive confirmation UX beyond current pending-action confirmation.
 - Per-account review/deletion-candidate label configuration.
 - Live granted-scope verification and provider 401/403 error normalization.

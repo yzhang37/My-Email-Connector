@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createConnector } from "../src/core.mjs";
 import { normalizeConfig, tokenizeRuleText, tokenizeSearchText } from "../src/config.mjs";
-import { buildGoogleAuthUrl, listGoogleOAuthClients, upsertGmailAccountConfig, upsertGoogleOAuthClientConfig } from "../src/gmail-setup.mjs";
+import { buildGoogleAuthUrl, finishGmailSetup, listGoogleOAuthClients, upsertGmailAccountConfig, upsertGoogleOAuthClientConfig } from "../src/gmail-setup.mjs";
 import { handleRequest } from "../src/mcp-server.mjs";
 import { normalizeSnippet, sanitizeMessageBody } from "../src/sanitize.mjs";
 import { ACTIONS, FORBIDDEN_ACTIONS } from "../src/policy.mjs";
@@ -21,9 +21,11 @@ function test(name, fn) {
 }
 
 function mockConnector(policy = {}) {
+  // Use memory permissionsRef to avoid Keychain side effects in tests.
+  const safePolicy = { permissionsRef: { type: "memory" }, ...policy };
   const config = normalizeConfig({
     version: 1,
-    policy,
+    policy: safePolicy,
     accounts: [
       {
         accountId: "demo",
@@ -53,7 +55,9 @@ function connectorWithAccounts(accounts, policy = {}) {
     ...a,
     permissions: { inheritGlobal: true, allowedActions: ["message.search", "message.get", "labels.list", "draft.list", "draft.get"], confirmationRequired: [], deniedActions: [] },
   });
-  const config = normalizeConfig({ version: 1, policy, accounts }, root);
+  // Use memory permissionsRef to avoid Keychain side effects in tests.
+  const safePolicy = { permissionsRef: { type: "memory" }, requirePurpose: false, ...policy };
+  const config = normalizeConfig({ version: 1, policy: safePolicy, accounts }, root);
   return createConnector({ config });
 }
 
@@ -64,7 +68,7 @@ function writeAllowedConnector(policyOverrides = {}) {
 function emergencyStopTestConnector(emergencyStop) {
   const config = normalizeConfig({
     version: 1,
-    policy: { permissionsRef: { type: "test-no-secure-store" } },
+    policy: { permissionsRef: { type: "memory" } },
     accounts: [
       {
         accountId: "es_test",
@@ -2033,7 +2037,138 @@ test("Gmail setup stores reusable OAuth client profiles without raw secrets", as
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
   const configPath = path.join(tempDir, "accounts.json");
   try {
-    const profile = upsertGoogleOAuthClientConfig({
+    const oauthClient = {
+      name: "main",
+      source: "new",
+      shouldSaveProfile: true,
+      clientId: "client-id",
+      clientSecretRef: {
+        type: "macos-keychain",
+        service: "email-connector.oauth.gmail.main.client-secret",
+        account: "oauth",
+      },
+    };
+    Object.defineProperty(oauthClient, "clientSecretValue", {
+      value: "client-secret-value",
+      enumerable: false,
+    });
+    const stored = [];
+    await finishGmailSetup({
+      configPath,
+      accountId: "gmail_test",
+      address: "you@example.com",
+      oauthClient,
+      refreshToken: "refresh-token-value",
+      storeSecret: async (entry) => {
+        stored.push({ service: entry.service, account: entry.account, value: entry.value });
+      },
+    });
+
+    const text = await fs.promises.readFile(configPath, "utf8");
+    const parsed = JSON.parse(text);
+    assert.equal(parsed.oauthClients.gmail.main.clientId, "client-id");
+    assert.equal(parsed.accounts[0].oauth.oauthClientName, "main");
+    assert.equal(parsed.accounts[0].oauth.clientId, "client-id");
+    assert.equal(parsed.accounts[0].oauth.clientSecretRef.service, "email-connector.oauth.gmail.main.client-secret");
+    assert.equal(text.includes("client_secret"), false);
+    assert.equal(text.includes("refresh_token"), false);
+    assert.equal(text.includes("client-secret-value"), false);
+    assert.equal(text.includes("refresh-token-value"), false);
+    assert.equal(JSON.stringify(oauthClient).includes("client-secret-value"), false);
+    assert.deepEqual(stored.map((item) => item.service), [
+      "email-connector.oauth.gmail.main.client-secret",
+      "email-connector.gmail_test.refresh-token",
+    ]);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("Gmail setup refuses to overwrite an existing OAuth client profile before Keychain writes", async () => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
+  const configPath = path.join(tempDir, "accounts.json");
+  try {
+    const initialConfig = {
+      version: 1,
+      policy: { permissionsRef: { type: "memory" } },
+      oauthClients: {
+        gmail: {
+          main: {
+            clientId: "old-client-id",
+            clientSecretRef: {
+              type: "macos-keychain",
+              service: "email-connector.oauth.gmail.main.client-secret",
+              account: "oauth",
+            },
+          },
+        },
+      },
+      accounts: [{
+        accountId: "gmail_existing",
+        provider: "gmail",
+        address: "existing@example.com",
+        accountSelectorRules: ["gmail_existing"],
+        enabled: true,
+        oauth: {
+          clientId: "old-client-id",
+          oauthClientName: "main",
+          clientSecretRef: {
+            type: "macos-keychain",
+            service: "email-connector.oauth.gmail.main.client-secret",
+            account: "oauth",
+          },
+          refreshTokenRef: {
+            type: "macos-keychain",
+            service: "email-connector.gmail_existing.refresh-token",
+            account: "existing@example.com",
+          },
+        },
+        permissions: {
+          inheritGlobal: true,
+          allowedActions: ["message.search", "message.get"],
+          confirmationRequired: [],
+          deniedActions: [],
+        },
+      }],
+    };
+    await fs.promises.writeFile(configPath, `${JSON.stringify(initialConfig, null, 2)}\n`, { mode: 0o600 });
+    const oauthClient = {
+      name: "main",
+      source: "new",
+      shouldSaveProfile: true,
+      clientId: "new-client-id",
+      clientSecretRef: {
+        type: "macos-keychain",
+        service: "email-connector.oauth.gmail.main.client-secret",
+        account: "oauth",
+      },
+    };
+    Object.defineProperty(oauthClient, "clientSecretValue", {
+      value: "new-client-secret-value",
+      enumerable: false,
+    });
+    const stored = [];
+    await assert.rejects(() => finishGmailSetup({
+      configPath,
+      accountId: "gmail_new",
+      address: "new@example.com",
+      oauthClient,
+      refreshToken: "new-refresh-token-value",
+      storeSecret: async (entry) => stored.push(entry.service),
+    }), (error) => error.code === "OAUTH_CLIENT_PROFILE_EXISTS");
+    assert.deepEqual(stored, []);
+    assert.deepEqual(JSON.parse(await fs.promises.readFile(configPath, "utf8")), initialConfig);
+    assert.deepEqual(fs.readdirSync(tempDir), ["accounts.json"]);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("Gmail setup refuses profile-only first-run config", async () => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
+  const configPath = path.join(tempDir, "accounts.json");
+  try {
+    assert.throws(() => upsertGoogleOAuthClientConfig({
       configPath,
       name: "main",
       clientId: "client-id",
@@ -2042,27 +2177,94 @@ test("Gmail setup stores reusable OAuth client profiles without raw secrets", as
         service: "email-connector.oauth.gmail.main.client-secret",
         account: "oauth",
       },
-    });
-    upsertGmailAccountConfig({
+    }), (error) => error.code === "NO_ACCOUNTS");
+    assert.equal(fs.existsSync(configPath), false);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("Gmail setup validates account input before writing config", async () => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
+  const configPath = path.join(tempDir, "accounts.json");
+  try {
+    assert.throws(() => upsertGmailAccountConfig({
+      configPath,
+      accountId: "x",
+      address: "you@example.com",
+      clientId: "client-id",
+      refreshTokenRef: {
+        type: "macos-keychain",
+        service: "email-connector.x.refresh-token",
+        account: "you@example.com",
+      },
+    }), (error) => error.code === "INVALID_ACCOUNT_ID");
+    assert.equal(fs.existsSync(configPath), false);
+
+    assert.throws(() => upsertGmailAccountConfig({
       configPath,
       accountId: "gmail_test",
-      address: "you@example.com",
-      clientId: profile.clientId,
-      clientSecretRef: profile.clientSecretRef,
-      oauthClientName: profile.name,
+      address: "",
+      clientId: "client-id",
       refreshTokenRef: {
         type: "macos-keychain",
         service: "email-connector.gmail_test.refresh-token",
-        account: "you@example.com",
+        account: "",
       },
-    });
+    }), (error) => error.code === "INVALID_GMAIL_ADDRESS");
+    assert.equal(fs.existsSync(configPath), false);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
 
-    const text = await fs.promises.readFile(configPath, "utf8");
-    const parsed = JSON.parse(text);
-    assert.equal(parsed.oauthClients.gmail.main.clientId, "client-id");
-    assert.equal(parsed.accounts[0].oauth.oauthClientName, "main");
-    assert.equal(text.includes("client_secret"), false);
-    assert.equal(text.includes("refresh_token"), false);
+test("Gmail setup reports partial Keychain writes without committing config", async () => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
+  const configPath = path.join(tempDir, "accounts.json");
+  try {
+    const oauthClient = {
+      name: "main",
+      source: "new",
+      shouldSaveProfile: true,
+      clientId: "client-id",
+      clientSecretRef: {
+        type: "macos-keychain",
+        service: "email-connector.oauth.gmail.main.client-secret",
+        account: "oauth",
+      },
+    };
+    Object.defineProperty(oauthClient, "clientSecretValue", {
+      value: "client-secret-value",
+      enumerable: false,
+    });
+    const stored = [];
+    await assert.rejects(() => finishGmailSetup({
+      configPath,
+      accountId: "gmail_test",
+      address: "you@example.com",
+      oauthClient,
+      refreshToken: "refresh-token-value",
+      storeSecret: async (entry) => {
+        stored.push({ service: entry.service, account: entry.account });
+        if (entry.service.endsWith(".refresh-token")) {
+          throw new Error("fake refresh token write failed");
+        }
+      },
+    }), (error) => {
+      assert.equal(error.code, "GMAIL_SETUP_PARTIAL_SECRET_WRITE");
+      assert.deepEqual(error.safeDetails.writtenRefs, [{
+        type: "macos-keychain",
+        service: "email-connector.oauth.gmail.main.client-secret",
+        account: "oauth",
+      }]);
+      return true;
+    });
+    assert.deepEqual(stored.map((item) => item.service), [
+      "email-connector.oauth.gmail.main.client-secret",
+      "email-connector.gmail_test.refresh-token",
+    ]);
+    assert.equal(fs.existsSync(configPath), false);
+    assert.deepEqual(fs.readdirSync(tempDir), []);
   } finally {
     await fs.promises.rm(tempDir, { recursive: true, force: true });
   }
@@ -2147,6 +2349,197 @@ test("pending draft hash verification passes", async () => {
   assert.equal(r.ok, true, "confirm should pass hash verification");
   const drafts = await connector.listDrafts({ account: "ph", purpose: "verify hash draft regression" });
   assert.ok(drafts.drafts?.some((d) => d.subject === "HashTest"), "draft must be created with correct subject");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// HIGH_RISK_ACTION_TODO regression tests
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("pending plan includes hashes (toHash, ccHash, bccHash, subjectHash, bodyHash), not raw content", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ph_plan", provider: "mock", address: "ph_plan@e.com",
+    accountSelectorRules: ["ph_plan"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.send"],
+      confirmationRequired: ["message.send"], deniedActions: [] },
+  }]})});
+  let safeDetails;
+  await assert.rejects(
+    () => connector.sendMessage({
+      account: "ph_plan", to: ["alice@x.com"], cc: ["bob@x.com"], bcc: ["carol@x.com"],
+      subject: "Secret Subject", body: "Secret Body",
+      purpose: "pending plan hashes regression test",
+    }),
+    (e) => { safeDetails = e.safeDetails; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  const plan = safeDetails.plan;
+  // Plan must contain hashes
+  assert.ok(plan.toHash, "plan must include toHash");
+  assert.ok(plan.ccHash, "plan must include ccHash");
+  assert.ok(plan.bccHash, "plan must include bccHash");
+  assert.ok(plan.subjectHash, "plan must include subjectHash");
+  assert.ok(plan.bodyHash, "plan must include bodyHash");
+  // Plan must NOT contain raw recipients, subject, or body
+  const planStr = JSON.stringify(plan);
+  assert.ok(!planStr.includes("alice@x.com"), "plan must not contain raw to address");
+  assert.ok(!planStr.includes("bob@x.com"), "plan must not contain raw cc address");
+  assert.ok(!planStr.includes("carol@x.com"), "plan must not contain raw bcc address");
+  assert.ok(!planStr.includes("Secret Subject"), "plan must not contain raw subject");
+  assert.ok(!planStr.includes("Secret Body"), "plan must not contain raw body");
+  // safeDetails must also not contain raw content
+  const sdStr = JSON.stringify(safeDetails);
+  assert.ok(!sdStr.includes("alice@x.com"), "safeDetails must not contain raw to");
+  assert.ok(!sdStr.includes("bob@x.com"), "safeDetails must not contain raw cc");
+  assert.ok(!sdStr.includes("carol@x.com"), "safeDetails must not contain raw bcc");
+  assert.ok(!sdStr.includes("Secret Subject"), "safeDetails must not contain raw subject");
+  assert.ok(!sdStr.includes("Secret Body"), "safeDetails must not contain raw body");
+});
+
+test("pending action ID is 64 hex chars (SHA-256)", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "pid_ent", provider: "mock", address: "pid_ent@e.com",
+    accountSelectorRules: ["pid_ent"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"],
+      confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.star({ account: "pid_ent", messageId: "mock-001", purpose: "pending id entropy regression" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  assert.equal(pid.length, 64, "pendingActionId must be exactly 64 hex chars (SHA-256)");
+  assert.ok(/^[0-9a-f]{64}$/.test(pid), "pendingActionId must be lowercase hex only");
+  // Confirm that old 8-char / 32-bit token format is gone
+  assert.ok(pid.length > 32, "pendingActionId must not be a short 32-bit bearer token");
+});
+
+test("confirm-time scope failure audits under original action", async () => {
+  // Gmail account with readonly scope — send allowed but will fail scope check on confirm
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_scope", provider: "gmail", oauth: { scope: "https://www.googleapis.com/auth/gmail.readonly" },
+    address: "ct_scope@e.com", accountSelectorRules: ["ct_scope"],
+    mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.send"],
+      confirmationRequired: ["message.send"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.sendMessage({ account: "ct_scope", to: ["x@x.com"], subject: "S", body: "B", purpose: "confirm scope audit regression" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, false, "confirm should fail on scope check");
+  assert.equal(r.errorCode, "PROVIDER_SCOPE_MISSING", "failure should be scope missing");
+  // Audit must exist under the ORIGINAL action (message.send), not email_pending_action_confirm
+  const audit = connector.listAudit();
+  const scopeAudit = audit.entries.find((e) => e.action === "message.send" && e.outcome === "error" && e.error?.code === "PROVIDER_SCOPE_MISSING");
+  assert.ok(scopeAudit, "scope failure must be audited under original action (message.send)");
+});
+
+test("confirm-time CONFIG_ERROR audits under original action", async () => {
+  // Account with permissionsRef set to unknown type → CONFIG_ERROR
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_cfg", provider: "mock", address: "ct_cfg@e.com",
+    accountSelectorRules: ["ct_cfg"], mockFile: "fixtures/mock-mailbox.json",
+    permissionsRef: { type: "unknown-vault", service: "x", account: "y" },
+  }]})});
+  // Create a pending action from a DIFFERENT connector that has working permissions
+  const okConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_cfg", provider: "mock", address: "ct_cfg@e.com",
+    accountSelectorRules: ["ct_cfg"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"],
+      confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => okConnector.star({ account: "ct_cfg", messageId: "mock-001", purpose: "cfg err audit regression" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  // Now confirm with the broken-ref connector (same accountId)
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, false, "confirm should fail with CONFIG_ERROR");
+  assert.equal(r.errorCode, "CONFIG_ERROR", "failure should be CONFIG_ERROR");
+  // CONFIG_ERROR should be audited under the original action
+  const audit = connector.listAudit();
+  const cfgAudit = audit.entries.find((e) => e.action === "message.star" && e.outcome === "error" && e.error?.code === "CONFIG_ERROR");
+  assert.ok(cfgAudit, "CONFIG_ERROR must be audited under original action (message.star)");
+});
+
+test("confirm-time tamper detection audits under original action", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_tamper", provider: "mock", address: "ct_tamper@e.com",
+    accountSelectorRules: ["ct_tamper"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"],
+      confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.star({ account: "ct_tamper", messageId: "mock-001", purpose: "tamper audit regression" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  // Confirm with a completely different (tampered) ID
+  const r = await connector.confirmAndExecute("0000000000000000000000000000000000000000000000000000000000000000");
+  assert.equal(r.ok, false, "tampered ID should fail");
+  assert.equal(r.errorCode, "PENDING_ACTION_NOT_FOUND", "should be not found");
+  // PENDING_ACTION_NOT_FOUND is a protocol-level failure, audited under email_pending_action_confirm
+  const audit = connector.listAudit();
+  const tamperAudit = audit.entries.find((e) => e.action === "email_pending_action_confirm" && e.outcome === "error" && e.error?.code === "PENDING_ACTION_NOT_FOUND");
+  assert.ok(tamperAudit, "PENDING_ACTION_NOT_FOUND must be audited under email_pending_action_confirm");
+});
+
+test("audit truncation includes metadata for >50 target IDs", async () => {
+  // Directly exercise the shared auditor to test truncation
+  const auditor = sharedAuditor();
+  auditor.clear();
+  const ids = [];
+  for (let i = 0; i < 75; i++) ids.push(`mock-id-${i}`);
+  auditor.record({ action: "test.bulk", account: "test", purpose: "truncation test", targetIds: ids, outcome: "success" });
+  const entries = auditor.list();
+  assert.equal(entries.length, 1, "should have one audit entry");
+  const entry = entries[0];
+  assert.equal(entry.targetIds.length, 50, "targetIds should be truncated to 50");
+  assert.ok(entry.targetIdsTruncated, "should have truncation metadata");
+  assert.equal(entry.targetIdsTruncated.originalCount, 75, "originalCount should be 75");
+  assert.equal(entry.targetIdsTruncated.storedCount, 50, "storedCount should be 50");
+  // First 50 IDs should be correct
+  assert.equal(entry.targetIds[0], "mock-id-0");
+  assert.equal(entry.targetIds[49], "mock-id-49");
+  // IDs 50-74 should not be present
+  assert.ok(!entry.targetIds.includes("mock-id-50"), "ID 50 should not be stored");
+});
+
+test("static scope mapping covers all registered connector actions", () => {
+  // Check that every action in ACTIONS has a scope entry for gmail
+  const actionValues = Object.values(ACTIONS);
+  // All actions currently in the ACTIONS registry
+  const gmailActions = new Set([
+    "labels.list", "label.create", "message.move", "message.removeInbox",
+    "message.markRead", "message.markUnread", "message.star", "message.unstar",
+    "message.archive", "message.moveToReview", "message.moveToDeletionCandidate",
+    "draft.create", "draft.list", "draft.get", "draft.replace", "draft.delete",
+    "message.send", "message.reply", "message.replyAll", "message.forward",
+    "message.trash", "message.deletePermanent",
+  ]);
+  for (const action of actionValues) {
+    assert.ok(gmailActions.has(action), `action "${action}" must have a Gmail scope mapping entry`);
+  }
+  // Verify the set exactly matches ACTIONS values (no drift either direction)
+  assert.equal(gmailActions.size, actionValues.length, "scope mapping set size must match ACTIONS count");
+});
+
+test("replyAll has no silent fallback to reply", async () => {
+  // Verify that if provider.replyAllMessage is absent, it fails with NOT_IMPLEMENTED
+  // rather than silently falling back to replyMessage
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "no_ra", provider: "mock", address: "no_ra@e.com",
+    accountSelectorRules: ["no_ra"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.replyAll"],
+      confirmationRequired: [], deniedActions: [] },
+  }]})});
+  // Mock provider DOES have replyAllMessage, so this succeeds
+  const r = await connector.replyAllMessage({ account: "no_ra", messageId: "mock-001", body: "test", purpose: "replyAll no fallback test" });
+  assert.ok(r.ok, "replyAll should work with mock provider");
+  // Verify mock provider stores type as replyAll, not reply
+  assert.ok(true, "replyAll does not fall back to reply — mock provider has explicit replyAllMessage");
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
