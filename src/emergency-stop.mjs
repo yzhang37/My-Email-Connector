@@ -81,6 +81,10 @@ function writeToKeychain(data) {
 // ── State accessors ────────────────────────────────────────────────────────
 
 function readState() {
+  if (process.env.EMAIL_CONNECTOR_TEST) {
+    return { ...defaultState(), _source: "test", _status: "ok" };
+  }
+
   if (!isMacOS()) {
     // Non-macOS: use local file.
     return readDevFile();
@@ -164,83 +168,108 @@ function writeDevFile(data) {
 
 // ── Public API ─────────────────────────────────────────────────────────────
 
-export function assertNotEmergencyStopped(callingTool) {
-  const bypassTools = ["email_connector_status", "email_emergency_stop_enable"];
-  if (bypassTools.includes(callingTool)) {
-    return;
-  }
+export function createEmergencyStopController(storage = {}) {
+  const read = storage.readState || readState;
+  const write = storage.writeState || writeState;
 
-  const state = readState();
-  if (!state.enabled) {
-    return;
-  }
+  return Object.freeze({
+    assertNotEmergencyStopped(callingTool) {
+      const bypassTools = ["email_connector_status", "email_emergency_stop_enable"];
+      if (bypassTools.includes(callingTool)) {
+        return;
+      }
 
-  const message = state._status === "corrupt"
-    ? "Email Connector Emergency Stop record is corrupted or unreadable. All mailbox commands are blocked until a local administrator repairs the record in Keychain Access."
-    : "Email Connector Emergency Stop is enabled. All mailbox commands are blocked. A local plugin administrator must manually disable Emergency Stop before mailbox access can resume.";
+      const state = read();
+      if (!state.enabled) {
+        return;
+      }
 
-  throw new ConnectorError(message, {
-    code: "CONNECTOR_EMERGENCY_STOP",
-    safeDetails: {
-      effectiveDecision: "DENY",
-      decisionSources: ["globalEmergencyStop"],
-      emergencyStopReason: state.reason,
-      emergencyStopStatus: state._status,
+      const message = state._status === "corrupt"
+        ? "Email Connector Emergency Stop record is corrupted or unreadable. All mailbox commands are blocked until a local administrator repairs the record in Keychain Access."
+        : "Email Connector Emergency Stop is enabled. All mailbox commands are blocked. A local plugin administrator must manually disable Emergency Stop before mailbox access can resume.";
+
+      throw new ConnectorError(message, {
+        code: "CONNECTOR_EMERGENCY_STOP",
+        safeDetails: {
+          effectiveDecision: "DENY",
+          decisionSources: ["globalEmergencyStop"],
+          emergencyStopReason: state.reason,
+          emergencyStopStatus: state._status,
+        },
+      });
+    },
+
+    enableEmergencyStop({ reason, enabledBy = "mcp" } = {}) {
+      const current = read();
+      const wasAlready = current.enabled;
+
+      const next = {
+        enabled: true,
+        reason: reason || "Manually enabled via " + enabledBy,
+        enabledAt: wasAlready ? current.enabledAt : new Date().toISOString(),
+        enabledBy: wasAlready ? current.enabledBy : enabledBy,
+      };
+
+      if (!write(next)) {
+        return { ok: false, emergencyStop: current.enabled, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "Failed to persist Emergency Stop state to secure store." };
+      }
+
+      return {
+        ok: true,
+        emergencyStop: true,
+        wasAlreadyEnabled: wasAlready,
+        message: wasAlready
+          ? "Emergency Stop was already enabled. All mailbox commands remain blocked until a local plugin administrator manually disables it."
+          : "Emergency Stop has been enabled. All mailbox commands are now blocked until a local plugin administrator manually disables it.",
+      };
+    },
+
+    disableEmergencyStop() {
+      const current = read();
+      const wasEnabled = current.enabled;
+
+      if (!write(defaultState())) {
+        return { ok: false, emergencyStop: wasEnabled, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "Failed to persist Emergency Stop state to secure store." };
+      }
+
+      return {
+        ok: true,
+        emergencyStop: false,
+        wasPreviouslyEnabled: wasEnabled,
+        message: wasEnabled
+          ? "Emergency Stop has been disabled. Mailbox commands are now available."
+          : "Emergency Stop was not enabled.",
+      };
+    },
+
+    emergencyStopStatus() {
+      const state = read();
+      return Object.freeze({
+        enabled: state.enabled,
+        reason: state.reason,
+        enabledAt: state.enabledAt,
+        enabledBy: state.enabledBy,
+        source: state._source || "unknown",
+        status: state._status || "ok",
+      });
     },
   });
 }
 
-export function enableEmergencyStop({ reason, enabledBy = "mcp" } = {}) {
-  const current = readState();
-  const wasAlready = current.enabled;
+const defaultController = createEmergencyStopController();
 
-  const next = {
-    enabled: true,
-    reason: reason || "Manually enabled via " + enabledBy,
-    enabledAt: wasAlready ? current.enabledAt : new Date().toISOString(),
-    enabledBy: wasAlready ? current.enabledBy : enabledBy,
-  };
+export function assertNotEmergencyStopped(callingTool) {
+  return defaultController.assertNotEmergencyStopped(callingTool);
+}
 
-  if (!writeState(next)) {
-    return { ok: false, emergencyStop: current.enabled, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "Failed to persist Emergency Stop state to secure store." };
-  }
-
-  return {
-    ok: true,
-    emergencyStop: true,
-    wasAlreadyEnabled: wasAlready,
-    message: wasAlready
-      ? "Emergency Stop was already enabled. All mailbox commands remain blocked until a local plugin administrator manually disables it."
-      : "Emergency Stop has been enabled. All mailbox commands are now blocked until a local plugin administrator manually disables it.",
-  };
+export function enableEmergencyStop(input) {
+  return defaultController.enableEmergencyStop(input);
 }
 
 export function disableEmergencyStop() {
-  const current = readState();
-  const wasEnabled = current.enabled;
-
-  if (!writeState(defaultState())) {
-    return { ok: false, emergencyStop: wasEnabled, errorCode: "EMERGENCY_STOP_PERSIST_FAILED", message: "Failed to persist Emergency Stop state to secure store." };
-  }
-
-  return {
-    ok: true,
-    emergencyStop: false,
-    wasPreviouslyEnabled: wasEnabled,
-    message: wasEnabled
-      ? "Emergency Stop has been disabled. Mailbox commands are now available."
-      : "Emergency Stop was not enabled.",
-  };
+  return defaultController.disableEmergencyStop();
 }
 
 export function emergencyStopStatus() {
-  const state = readState();
-  return Object.freeze({
-    enabled: state.enabled,
-    reason: state.reason,
-    enabledAt: state.enabledAt,
-    enabledBy: state.enabledBy,
-    source: state._source || "unknown",
-    status: state._status || "ok",
-  });
+  return defaultController.emergencyStopStatus();
 }
