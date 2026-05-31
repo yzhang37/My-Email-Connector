@@ -241,14 +241,20 @@ Hard principles:
     persistence records an error outcome instead of success, CLI `enabledBy`
     reaches the secure-store state, and the Keychain writer uses
     `add-generic-password -U` without deleting the old record first. Regression
-    coverage includes fake persistence failure tests plus the Keychain-backed
-    full validation run listed below.
-  - High-risk MCP/core/provider/CLI surfaces exist for `email_send`,
+    coverage includes memory-isolated Emergency Stop tests and fake persistence
+    failure tests; the default Keychain writer behavior is source-inspected and
+    grounded against `security add-generic-password -U` help output.
+  - High-risk MCP/core/provider/CLI surfaces are closed for `email_send`,
     `email_trash`, `email_delete_permanent`, `email_reply`,
     `email_reply_all`, and `email_forward`; CLI also has
     `confirm --id pendingActionId`. Raw provider request is not exposed.
-    Remaining closure work is live Gmail/Microsoft Graph validation and any
+    Remaining work is live Gmail/Microsoft Graph validation and any
     provider-specific semantic adjustments discovered there.
+  - Documentation drift for README CLI coverage, architecture selector/write
+    path notes, and Gmail OAuth onboarding notes has been refreshed to match
+    current code surfaces. Validation for this documentation-only alignment was
+    `npm run validate` with 117 tests passing; live provider validation remains
+    pending.
 - Use `npm run test:samples` for the pre-set tokenizer/matcher sample cases and
   `npm run validate` for full regression coverage.
 
@@ -284,10 +290,14 @@ Minimum checks:
 
 Current tests:
 
-- `test/run-tests.mjs` currently declares 116 tests.
-- Last observed full run on 2026-05-30 passed: `npm run validate` completed
-  successfully with all 116 tests, including the Keychain-backed Emergency
-  Stop tests and the new fake persistence-failure audit regressions.
+- `test/run-tests.mjs` currently declares 117 tests.
+- Latest observed full run passed: `npm run validate` completed successfully
+  with all 117 tests, including memory-isolated Emergency Stop tests and the
+  new fake persistence-failure audit regressions.
+- Validation caveat: Emergency Stop tests are now isolated from the operator's
+  real Emergency Stop Keychain record, but current config normalization paths
+  can still read or initialize the global permissions Keychain record during
+  tests.
 - Coverage now includes selector/tokenizer behavior, permission resolution,
   scope preflight, pending confirmations, dry-run, audit, MCP tool descriptors,
   Gmail setup account-selector defaults, send confirmation, bulk trash

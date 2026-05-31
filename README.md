@@ -229,13 +229,55 @@ query lists recent messages.
 
 ## CLI
 
+Run `email-connector --help` for the complete local syntax. Current command
+groups:
+
 ```bash
-email-connector accounts
-email-connector health
-email-connector search --account mailbox-selector --query "invoice" --purpose "Find invoice email."
-email-connector get --account mailbox-selector --id MESSAGE_ID --purpose "Read selected invoice."
 email-connector mcp
+email-connector accounts [--config path]
+email-connector health [--config path]
+email-connector status [--config path]
+email-connector search --account mailbox-selector --query "invoice" --purpose "Find invoice email."
+email-connector search --all --query "invoice" --purpose "Find invoice email."
+email-connector get --account mailbox-selector --id MESSAGE_ID --purpose "Read selected invoice."
+email-connector gmail setup [--account-id id] [--address you@gmail.com] ...
+
+email-connector labels --account mailbox-selector --purpose text
+email-connector label-create --account mailbox-selector --name label-name --purpose text
+email-connector move --account mailbox-selector --message-id id --label-id id --purpose text
+email-connector remove-inbox --account mailbox-selector --message-id id --purpose text
+
+email-connector mark-read --account mailbox-selector --message-id id --purpose text
+email-connector mark-unread --account mailbox-selector --message-id id --purpose text
+email-connector star --account mailbox-selector --message-id id --purpose text
+email-connector unstar --account mailbox-selector --message-id id --purpose text
+email-connector archive --account mailbox-selector --message-id id --purpose text
+email-connector move-to-review --account mailbox-selector --message-id id --purpose text
+email-connector move-to-deletion --account mailbox-selector --message-id id --purpose text
+
+email-connector draft-create --account mailbox-selector --to emails --subject text --body text --purpose text
+email-connector draft-list --account mailbox-selector --purpose text
+email-connector draft-get --account mailbox-selector --id draft-id --purpose text
+email-connector draft-replace --account mailbox-selector --id draft-id --purpose text
+email-connector draft-delete --account mailbox-selector --id draft-id --confirm --purpose text
+
+email-connector send --account mailbox-selector --to emails --subject text --body text --purpose text
+email-connector reply --account mailbox-selector --message-id id --to emails --body text --purpose text
+email-connector reply-all --account mailbox-selector --message-id id --body text --purpose text
+email-connector forward --account mailbox-selector --message-id id --to emails --body text --purpose text
+email-connector trash --account mailbox-selector --message-ids ids --purpose text
+email-connector delete-permanent --account mailbox-selector --message-ids ids --purpose text
+
+email-connector audit
+email-connector confirm --id pendingActionId
+email-connector emergency-stop enable --reason text
+email-connector emergency-stop disable
 ```
+
+Write commands are policy-gated by account permissions, provider scope
+preflight, audit, dry-run or confirmation behavior where configured, and
+provider capability checks. Confirmation-required operations return a
+`pendingActionId`; execute them with `email-connector confirm --id`.
 
 ## Security Notes
 
@@ -249,7 +291,9 @@ Recommended agent posture:
 - Codex: use the MCP tools or CLI commands.
 - PI: give it fixed policy-filtered tool access; do not grant bash, Keychain,
   network install, or dynamic tool-discovery powers for mailbox lookup.
-- Humans: perform OAuth onboarding and Keychain writes manually.
+- Humans: perform OAuth app registration and account policy decisions; the
+  Gmail setup wizard can perform the local loopback authorization, refresh-token
+  Keychain write, and account config update.
 
 ## References
 

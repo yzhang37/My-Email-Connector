@@ -1286,3 +1286,46 @@ Result:
 - `HIGH_RISK_ACTION_TODO.md` now tracks the pending confirmation, audit,
   provider semantics/scope, secure-store, surface documentation, and validation
   follow-up items as unchecked checklist entries.
+
+## 2026-05-31 - Documentation Drift Refresh
+
+Context:
+
+- User identified stale documentation around high-risk CLI/replyAll closure,
+  test count, README CLI coverage, account selector rules, write-path status,
+  and Gmail OAuth onboarding automation.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and checked current
+  worktree status before editing.
+- Inspected the named documentation sections, CLI implementation/help text,
+  MCP/core high-risk action surfaces, Gmail setup code, and
+  `test/run-tests.mjs`.
+- Updated `README.md`, `docs/architecture.md`, `docs/oauth-onboarding.md`,
+  `PLAN.md`, and `Per-Account Permissions Plan.md`.
+- Counted test declarations with `rg -c '^test\\(' test/run-tests.mjs` and
+  ran `npm run validate`.
+
+Observation path and harness side effects:
+
+- `rg -c '^test\\(' test/run-tests.mjs` reported 117 test declarations.
+- `npm run validate` ran `npm run check`, which runs CLI help with output
+  redirected to `/dev/null` and then `node test/run-tests.mjs`.
+- The validation run completed with `117 tests passed`.
+- No live Gmail/Microsoft Graph/OAuth calls or mailbox mutation were performed.
+- The validation suite uses local/offline tests and mock providers. The known
+  PLAN caveat remains: current config normalization paths can still read or
+  initialize the global permissions Keychain record during tests.
+
+Result:
+
+- README CLI coverage now includes current read, label/folder, organization,
+  draft, audit, high-risk action, confirmation, Emergency Stop, Gmail setup,
+  and MCP commands.
+- Architecture docs now describe `accountSelectorRules` as the selector source
+  and document the named, policy-gated write path.
+- OAuth onboarding docs now describe the Gmail setup wizard and keep Microsoft
+  Graph onboarding marked manual.
+- High-risk action docs now distinguish code-surface closure from remaining
+  live-provider validation; the current test count is 117, not 113.

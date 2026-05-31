@@ -7,13 +7,13 @@
 | Phase | 内容 | 状态 | 测试 |
 |---|---|---|---|
 | 1 | 权限模型基础 (permissions.mjs) | ✅ 完成 | 12 新, 76 总 全过 |
-| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 116 tests 全过；含 Keychain-backed Emergency Stop 测试和写失败审计回归 |
+| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 117 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
 | 3 | 结构化输出集成到 actions.mjs | 基本完成 | 剩 warning 输出形态统一 |
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
 | 5 | Provider scope check | 当前目标完成 | 配置态 preflight；实授 token scope 验证 deferred |
 | 6 | Admin CLI: show/evaluate/set/unset | 部分完成 | local/secure 写入主体有了；错误处理和 secure-store 测试待补 |
 | 7 | promote-to-secure-store | 部分完成 | 命令主体有了；错误处理和测试待补 |
-| 8 | MCP tools (label/folder、邮件状态整理、草稿、send/delete/trash/reply/forward 等) | 主体已实现，未全闭环 | MCP/core/provider/CLI 主体有了；剩 live validation 和 provider 语义实测 |
+| 8 | MCP tools (label/folder、邮件状态整理、草稿、send/delete/trash/reply/forward 等) | 代码面闭环；live validation 待补 | MCP/core/provider/CLI 主体和 confirmation CLI 已有；剩 live validation 和 provider 语义实测 |
 
 ## 核心模型
 
@@ -411,11 +411,12 @@ confirm pending action
    当前部分路径返回 `warnings`，部分 read 路径挂在 `_warnings`。这不影响 allow/deny
    决策，但影响 MCP/CLI 调用方稳定解析，应统一成一个公开字段。
 
-3. 高风险 action 主体已上，但 live provider validation 还没全闭环。
+3. 高风险 action 代码面已经闭环，但 live provider validation 还没全闭环。
    当前 MCP/core/provider/CLI 主体已经有 `email_send`、`email_trash`、
    `email_delete_permanent`、`email_reply`、`email_reply_all`、`email_forward`；
-   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。剩余缺口是：
-   live Gmail/Microsoft Graph 写操作还没跑，provider-specific 语义仍需实测。
+   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。这不是命令
+   暴露或 replyAll 实现缺口；剩余缺口是 live Gmail/Microsoft Graph 写操作还没跑，
+   provider-specific 语义仍需实测。
 
 4. Audit 覆盖范围已经扩到诊断端点，但还不是生产级审计系统。
    `listAccounts`、`health`、`connectorStatus` 当前会写 audit。剩余问题不是这几个
@@ -428,7 +429,8 @@ confirm pending action
 error outcome，不再预先写 success。CLI 传入的 `enabledBy: "cli"` 会进入
 Emergency Stop 状态和 audit actor。Keychain 写入使用 `add-generic-password -U`，
 不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。`npm run validate` 已恢复
-通过，当前 116 tests 全绿。
+通过，当前 117 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
+Keychain `-U` 语义由本机 `security add-generic-password -h` 帮助输出 grounding。
 
 ### Scope check 当前边界
 
