@@ -32,6 +32,7 @@ export function createConnector(options = {}) {
   const config = options.config || loadConfig(options.configPath);
   const secretResolver = options.secretResolver || new SecretResolver();
   const emergencyStop = options.emergencyStop || DEFAULT_EMERGENCY_STOP;
+  const providerFactory = options.providerFactory || createProvider;
   const providerCache = new Map();
 
   function providerFor(accountSelector) {
@@ -44,7 +45,7 @@ export function createConnector(options = {}) {
     if (!providerCache.has(key)) {
       providerCache.set(key, {
         account,
-        provider: createProvider(account, { secretResolver, policy: config.policy }),
+        provider: providerFactory(account, { secretResolver, policy: config.policy }),
       });
     }
     return providerCache.get(key);
@@ -81,6 +82,12 @@ export function createConnector(options = {}) {
         error: toSafeError(error),
       });
     } catch { /* audit failure shouldn't break execution */ }
+  }
+
+  function providerCapabilityFailure(action, account, purpose, targetIds, message) {
+    const error = new ConnectorError(message, { code: "NOT_IMPLEMENTED" });
+    auditGateFailure(action, account.address, purpose, targetIds, error);
+    throw error;
   }
 
   function auditEmergencyStopResult({ action, purpose, actor, result }) {
@@ -523,7 +530,7 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_SEND, account, purpose: input.purpose, pendingParams: { to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body } });
-      if (!provider.sendMessage) throw new ConnectorError("Send not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      if (!provider.sendMessage) providerCapabilityFailure(ACTIONS.MESSAGE_SEND, account, input.purpose, [], "Send not supported by this provider.");
       const result = await w.run([], () => provider.sendMessage({ to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body }));
       if (result.dryRun) return { ok: true, dryRun: true };
       return result;
@@ -535,7 +542,7 @@ export function createConnector(options = {}) {
       const ids = input.messageIds || [];
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_TRASH, account, purpose: input.purpose });
-      if (!provider.trashMessage) throw new ConnectorError("Trash not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      if (!provider.trashMessage) providerCapabilityFailure(ACTIONS.MESSAGE_TRASH, account, input.purpose, ids, "Trash not supported by this provider.");
       await w.run(ids, async () => {
         for (const id of ids) {
           await provider.trashMessage({ id });
@@ -551,7 +558,7 @@ export function createConnector(options = {}) {
       const ids = input.messageIds || [];
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_DELETE_PERMANENT, account, purpose: input.purpose });
-      if (!provider.deletePermanent) throw new ConnectorError("Permanent delete not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      if (!provider.deletePermanent) providerCapabilityFailure(ACTIONS.MESSAGE_DELETE_PERMANENT, account, input.purpose, ids, "Permanent delete not supported by this provider.");
       await w.run(ids, async () => {
         for (const id of ids) {
           await provider.deletePermanent({ id });
@@ -566,7 +573,7 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_REPLY, account, purpose: input.purpose, pendingParams: { threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
-      if (!provider.replyMessage) throw new ConnectorError("Reply not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      if (!provider.replyMessage) providerCapabilityFailure(ACTIONS.MESSAGE_REPLY, account, input.purpose, [input.messageId], "Reply not supported by this provider.");
       const result = await w.run([input.messageId], () => provider.replyMessage({ threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body }));
       if (result.dryRun) return { ok: true, dryRun: true };
       return result;
@@ -577,7 +584,7 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_REPLY_ALL, account, purpose: input.purpose, pendingParams: { threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
-      if (!provider.replyAllMessage) throw new ConnectorError("Reply-all not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      if (!provider.replyAllMessage) providerCapabilityFailure(ACTIONS.MESSAGE_REPLY_ALL, account, input.purpose, [input.messageId], "Reply-all not supported by this provider.");
       const fn = provider.replyAllMessage;
       const result = await w.run([input.messageId], () => fn({ threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body }));
       if (result.dryRun) return { ok: true, dryRun: true };
@@ -589,7 +596,7 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_FORWARD, account, purpose: input.purpose, pendingParams: { messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
-      if (!provider.forwardMessage) throw new ConnectorError("Forward not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      if (!provider.forwardMessage) providerCapabilityFailure(ACTIONS.MESSAGE_FORWARD, account, input.purpose, [input.messageId], "Forward not supported by this provider.");
       const result = await w.run([input.messageId], () => provider.forwardMessage({ messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body }));
       if (result.dryRun) return { ok: true, dryRun: true };
       return result;

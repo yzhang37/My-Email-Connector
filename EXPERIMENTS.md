@@ -2176,3 +2176,13 @@ Result:
 观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "confirm-time missing permissions|confirm-time CONFIG_ERROR|confirm-time PERMISSION_DENIED"` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：confirm-time missing-permissions `CONFIG_ERROR` 会以原始 action 写入 error audit；定向 3 个 confirm-time 测试通过；`npm run validate` 通过 136 个离线测试。
+
+## 2026-05-31 - 高风险 audit 3：provider capability pre-run failure
+
+背景：用户要求逐项修复 `HIGH_RISK_ACTION_TODO.md` 中 5 个高风险 audit 缺口；第 3 项是 `w.run()` 执行前发生的 provider capability / unsupported-provider 失败必须写 audit。
+
+动作：在 `src/core.mjs` 中新增 `providerFactory` 注入点用于离线构造缺方法 provider，并新增 `providerCapabilityFailure()` helper。`sendMessage`、`trashMessage`、`deletePermanently`、`replyMessage`、`replyAllMessage`、`forwardMessage` 在缺少 provider 方法时先调用统一 helper 写入 `NOT_IMPLEMENTED` error audit，再抛错。新增 `provider capability failures before w.run are audited` 回归测试，覆盖六个高风险入口。同步勾选 `HIGH_RISK_ACTION_TODO.md` provider capability audit 项，并更新 `PLAN.md` / 相关验证数字。
+
+观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "provider capability failures before w.run"` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：六个高风险入口的 provider capability pre-run failure 会写入 `NOT_IMPLEMENTED` error audit；定向测试通过；`npm run validate` 通过 137 个离线测试。

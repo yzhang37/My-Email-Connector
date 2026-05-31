@@ -976,6 +976,57 @@ test("send confirmation binds to/subject/body and executes", async () => {
   assert.equal(r.ok, true, "send confirm should succeed");
 });
 
+test("provider capability failures before w.run are audited", async () => {
+  const cases = [
+    {
+      id: "send", action: ACTIONS.MESSAGE_SEND, call: (connector, account) =>
+        connector.sendMessage({ account, to: ["x@x.com"], subject: "S", body: "B", purpose: "provider capability audit send" }),
+    },
+    {
+      id: "trash", action: ACTIONS.MESSAGE_TRASH, call: (connector, account) =>
+        connector.trashMessage({ account, messageIds: ["mock-001"], purpose: "provider capability audit trash" }),
+    },
+    {
+      id: "delete", action: ACTIONS.MESSAGE_DELETE_PERMANENT, call: (connector, account) =>
+        connector.deletePermanently({ account, messageIds: ["mock-001"], purpose: "provider capability audit delete" }),
+    },
+    {
+      id: "reply", action: ACTIONS.MESSAGE_REPLY, call: (connector, account) =>
+        connector.replyMessage({ account, messageId: "mock-001", body: "B", purpose: "provider capability audit reply" }),
+    },
+    {
+      id: "reply_all", action: ACTIONS.MESSAGE_REPLY_ALL, call: (connector, account) =>
+        connector.replyAllMessage({ account, messageId: "mock-001", body: "B", purpose: "provider capability audit reply all" }),
+    },
+    {
+      id: "forward", action: ACTIONS.MESSAGE_FORWARD, call: (connector, account) =>
+        connector.forwardMessage({ account, messageId: "mock-001", to: ["x@x.com"], body: "B", purpose: "provider capability audit forward" }),
+    },
+  ];
+
+  for (const c of cases) {
+    const accountId = `cap_${c.id}`;
+    const connector = createConnector({
+      config: normalizeConfig({ version: 1, accounts: [{
+        accountId, provider: "mock", address: `${accountId}@e.com`,
+        accountSelectorRules: [accountId], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true, allowedActions: [c.action],
+          confirmationRequired: [], deniedActions: [] },
+      }]}),
+      providerFactory: () => ({}),
+    });
+    sharedAuditor().clear();
+    await assert.rejects(
+      () => c.call(connector, accountId),
+      (e) => e.code === "NOT_IMPLEMENTED",
+      `${c.action} should fail with NOT_IMPLEMENTED`,
+    );
+    const audit = connector.listAudit();
+    const capabilityAudit = audit.entries.find((e) => e.action === c.action && e.account === `${accountId}@e.com` && e.outcome === "error" && e.error?.code === "NOT_IMPLEMENTED");
+    assert.ok(capabilityAudit, `${c.action} provider capability failure must be audited`);
+  }
+});
+
 test("pending confirm resolves provider by internal accountId, not selector text", async () => {
   const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
     accountId: "internal-id-not-selector",
