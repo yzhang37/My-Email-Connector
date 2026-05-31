@@ -2186,3 +2186,13 @@ Result:
 观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "provider capability failures before w.run"` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：六个高风险入口的 provider capability pre-run failure 会写入 `NOT_IMPLEMENTED` error audit；定向测试通过；`npm run validate` 通过 137 个离线测试。
+
+## 2026-05-31 - 高风险 audit 4/5：gate failure 覆盖与 confirm audit action 命名契约
+
+背景：用户要求为确认失败 audit action 命名最终契约增加一个专门的 unit test，并在修复后勾选 TODO、只提交本任务 hunk、朗读结果。
+
+动作：新增 `confirm failure audit action naming contract` 单元测试，集中覆盖 protocol-level 的 pending not-found 必须审计到 `email_pending_action_confirm`，以及 action-level 的 raw payload tamper、confirm-time `PERMISSION_DENIED`、missing-permissions `CONFIG_ERROR` 必须审计到原始 action。同步勾选 `HIGH_RISK_ACTION_TODO.md` 中高风险 gate failure audit 统一覆盖项和确认失败 audit action 命名契约项，并更新 `PLAN.md` 的完成态与验证数量。
+
+观察路径和工具副作用：先运行 `node test/run-tests.mjs --grep "confirm failure audit action naming contract"`，再运行 `git diff --check` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`，并在测试前归一化 Emergency Stop 测试状态。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：新增 contract 单测通过；`git diff --check` 通过；`npm run validate` 通过 138 个离线测试。

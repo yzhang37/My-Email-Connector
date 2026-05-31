@@ -2742,6 +2742,88 @@ test("confirm-time missing permissions CONFIG_ERROR audits under original action
   assert.ok(cfgAudit, "missing permissions CONFIG_ERROR must be audited under original action (message.star)");
 });
 
+test("confirm failure audit action naming contract", async () => {
+  const assertOnlyFailureAuditAction = (connector, code, expectedAction) => {
+    const matches = connector.listAudit().entries.filter((e) => e.outcome === "error" && e.error?.code === code);
+    assert.equal(matches.length, 1, `${code} should write exactly one confirm failure audit`);
+    assert.equal(matches[0].action, expectedAction, `${code} audit action should be ${expectedAction}`);
+    assert.equal(matches[0].confirmed, false, `${code} confirm failure audit should not be marked confirmed`);
+  };
+
+  sharedAuditor().clear();
+  const protocolConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "audit_contract_protocol", provider: "mock", address: "audit_contract_protocol@e.com",
+    accountSelectorRules: ["audit_contract_protocol"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"], confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  const missingPending = await protocolConnector.confirmAndExecute("0000000000000000000000000000000000000000000000000000000000000000");
+  assert.equal(missingPending.ok, false, "missing pending action should fail");
+  assert.equal(missingPending.errorCode, "PENDING_ACTION_NOT_FOUND", "missing pending action should return protocol-level error");
+  assertOnlyFailureAuditAction(protocolConnector, "PENDING_ACTION_NOT_FOUND", "email_pending_action_confirm");
+
+  sharedAuditor().clear();
+  const tamperConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "audit_contract_tamper", provider: "mock", address: "audit_contract_tamper@e.com",
+    accountSelectorRules: ["audit_contract_tamper"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.send"], confirmationRequired: ["message.send"], deniedActions: [] },
+  }]})});
+  const to = ["alice@example.com"];
+  let tamperPid;
+  await assert.rejects(
+    () => tamperConnector.sendMessage({ account: "audit_contract_tamper", to, subject: "Original subject", body: "Original body", purpose: "audit action contract tamper regression" }),
+    (e) => { tamperPid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  sharedAuditor().clear();
+  to[0] = "mallory@example.com";
+  const tamper = await tamperConnector.confirmAndExecute(tamperPid);
+  assert.equal(tamper.ok, false, "raw payload tamper should fail");
+  assert.equal(tamper.errorCode, "PENDING_ACTION_TAMPERED", "raw payload tamper should return action-level error");
+  assertOnlyFailureAuditAction(tamperConnector, "PENDING_ACTION_TAMPERED", "message.send");
+
+  sharedAuditor().clear();
+  const permissionOkConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "audit_contract_perm", provider: "mock", address: "audit_contract_perm@e.com",
+    accountSelectorRules: ["audit_contract_perm"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"], confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  let permissionPid;
+  await assert.rejects(
+    () => permissionOkConnector.star({ account: "audit_contract_perm", messageId: "mock-001", purpose: "audit action contract permission regression" }),
+    (e) => { permissionPid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  const permissionDeniedConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "audit_contract_perm", provider: "mock", address: "audit_contract_perm@e.com",
+    accountSelectorRules: ["audit_contract_perm"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: [], confirmationRequired: [], deniedActions: ["message.star"] },
+  }]})});
+  sharedAuditor().clear();
+  const denied = await permissionDeniedConnector.confirmAndExecute(permissionPid);
+  assert.equal(denied.ok, false, "confirm-time permission denial should fail");
+  assert.equal(denied.errorCode, "PERMISSION_DENIED", "confirm-time permission denial should return action-level error");
+  assertOnlyFailureAuditAction(permissionDeniedConnector, "PERMISSION_DENIED", "message.star");
+
+  sharedAuditor().clear();
+  const missingPermissionsOkConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "audit_contract_missing_perm", provider: "mock", address: "audit_contract_missing_perm@e.com",
+    accountSelectorRules: ["audit_contract_missing_perm"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"], confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  let missingPermissionsPid;
+  await assert.rejects(
+    () => missingPermissionsOkConnector.star({ account: "audit_contract_missing_perm", messageId: "mock-001", purpose: "audit action contract missing permissions regression" }),
+    (e) => { missingPermissionsPid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  const missingPermissionsConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "audit_contract_missing_perm", provider: "mock", address: "audit_contract_missing_perm@e.com",
+    accountSelectorRules: ["audit_contract_missing_perm"], mockFile: "fixtures/mock-mailbox.json",
+  }]})});
+  sharedAuditor().clear();
+  const missingPermissions = await missingPermissionsConnector.confirmAndExecute(missingPermissionsPid);
+  assert.equal(missingPermissions.ok, false, "confirm-time missing permissions should fail");
+  assert.equal(missingPermissions.errorCode, "CONFIG_ERROR", "confirm-time missing permissions should return action-level config error");
+  assertOnlyFailureAuditAction(missingPermissionsConnector, "CONFIG_ERROR", "message.star");
+});
+
 test("confirm-time tamper detection audits under original action", async () => {
   const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
     accountId: "ct_tamper", provider: "mock", address: "ct_tamper@e.com",

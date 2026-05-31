@@ -10,8 +10,8 @@
 ## 审计覆盖
 
 - [x] 对 `w.run()` 执行前发生的 provider capability / unsupported-provider 失败写 audit：`sendMessage`、`trashMessage`、`deletePermanently`、`replyMessage`、`replyAllMessage`、`forwardMessage` 在缺少 provider 方法时会先写入 `NOT_IMPLEMENTED` error audit，再抛错；`provider capability failures before w.run are audited` 覆盖六个高风险入口。
-- [ ] 统一所有高风险 gate failure 的 audit 记录：permission（`actions.mjs` `w.run()` `PERMISSION_DENIED` 分支）、pending not-found、raw payload tamper、secure-store-broken config-ref、provider scope、dry-run、execution failure、Emergency Stop 已覆盖；provider capability、confirm-time `PERMISSION_DENIED` 和 missing-permissions `CONFIG_ERROR` 仍未覆盖。
-- [ ] 决定并测试所有确认失败 audit action 名称的最终契约：protocol-level 失败继续记在 `email_pending_action_confirm`；action-level 失败应记在原始 action，但 `PERMISSION_DENIED` / missing-permissions `CONFIG_ERROR` 需要先补 audit 才能算闭环。
+- [x] 统一所有高风险 gate failure 的 audit 记录：permission（`actions.mjs` `w.run()` `PERMISSION_DENIED` 分支）、pending not-found、raw payload tamper、secure-store-broken config-ref、provider scope、dry-run、execution failure、Emergency Stop、provider capability、confirm-time `PERMISSION_DENIED` 和 missing-permissions `CONFIG_ERROR` 都已有 audit 覆盖。
+- [x] 决定并测试所有确认失败 audit action 名称的最终契约：protocol-level 失败继续记在 `email_pending_action_confirm`；action-level 失败记在原始 action；`confirm failure audit action naming contract` 专门覆盖 pending not-found、raw payload tamper、confirm-time `PERMISSION_DENIED` 和 missing-permissions `CONFIG_ERROR` 的 action 命名。
 
 ## Provider Scope 与语义
 
