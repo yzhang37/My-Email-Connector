@@ -23,6 +23,7 @@ import { confirmPendingAction, verifyPendingActionIntegrity } from "./pending-ac
 import { runCompositeSteps } from "./pipeline.mjs";
 import { publicPolicy, accountHealth } from "./connector-helpers.mjs";
 import { executeAction } from "./action-executor.mjs";
+import { notImplementedError, configError } from "./error-factory.mjs";
 
 const DEFAULT_EMERGENCY_STOP = Object.freeze({
   assertNotEmergencyStopped: defaultAssertNotEmergencyStopped,
@@ -90,7 +91,7 @@ export function createConnector(options = {}) {
   }
 
   function providerCapabilityFailure(action, account, purpose, targetIds, message) {
-    const error = new ConnectorError(message, { code: "NOT_IMPLEMENTED" });
+    const error = notImplementedError(message);
     auditGateFailure(action, account.address, purpose, targetIds, error);
     throw error;
   }
@@ -119,9 +120,9 @@ export function createConnector(options = {}) {
   function wrap({ action, account, purpose, pendingParams = {} }) {
     // CONFIG_ERROR if permissionsRef is set but secure store is broken
     if (account.permissionsSource === "secureStore-broken") {
-      throw new ConnectorError(
+      throw configError(
         `Account ${account.accountId} has a permissionsRef but the secure store record cannot be read. Inline permissions are ignored. Repair this account.`,
-        { code: "CONFIG_ERROR", safeDetails: { accountId: account.accountId } },
+        { accountId: account.accountId },
       );
     }
 
