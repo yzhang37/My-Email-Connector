@@ -9,8 +9,8 @@ import {
   sequenceKey,
 } from "./sequence-matcher.mjs";
 import { normalizePermissions } from "./permissions.mjs";
-import { readSecureStore } from "./secure-store.mjs";
-import { expandHome, resolveConfigPath, readJsonFile, defaultConfigPath as defaultPath } from "./io.mjs";
+import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
+import { resolveConfigPath, readJsonFile, defaultConfigPath as defaultPath } from "./io.mjs";
 import { getProviderActions } from "./provider-manifest.mjs";
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
