@@ -213,7 +213,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
           confirmed: true,
           outcome: "success",
         });
-        if (warnings.length) result._warnings = warnings;
+        if (warnings.length) result.warnings = warnings;
         return result;
       } catch (error) {
         const safe = toSafeError(error);

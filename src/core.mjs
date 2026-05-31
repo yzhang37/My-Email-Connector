@@ -329,7 +329,7 @@ export function createConnector(options = {}) {
       let result;
       try {
         result = await provider.getMessage({ id: input.id });
-        if (getWarnings.length) result._warnings = getWarnings;
+        if (getWarnings.length) result.warnings = getWarnings;
         sharedAuditor().record({
           action: "message.get",
           account: account.address,
