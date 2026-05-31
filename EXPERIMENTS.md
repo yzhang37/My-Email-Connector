@@ -2196,3 +2196,13 @@ Result:
 观察路径和工具副作用：先运行 `node test/run-tests.mjs --grep "confirm failure audit action naming contract"`，再运行 `git diff --check` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`，并在测试前归一化 Emergency Stop 测试状态。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：新增 contract 单测通过；`git diff --check` 通过；`npm run validate` 通过 138 个离线测试。
+
+## 2026-05-31 - 高风险 provider 语义：Gmail reply/reply-all/forward
+
+背景：用户要求继续下一条 `HIGH_RISK_ACTION_TODO.md`，即根据 provider 官方文档重新评估 Gmail reply / reply-all / forward 实现，不能假设带 `threadId` 调用 `messages.send` 会自动填充收件人或完整保持 forward 语义。
+
+动作：使用 Google 官方 Gmail API 文档 grounding：`users.messages.send` 文档说明 send 只发送给 MIME `To` / `Cc` / `Bcc` header 中的收件人；thread 管理文档说明加入 thread 需要请求中的 `threadId`、RFC `References` / `In-Reply-To` header 和匹配的 `Subject`。据此修改 `src/providers/gmail.mjs`：Gmail reply / reply-all 先读取源邮件 metadata，使用原邮件 RFC `Message-ID` / `References` / `Subject` 构造 threading headers 和 subject，并自行解析/去重收件人；不再使用 Gmail 内部 message id 作为 RFC `Message-ID`，不再依赖 Gmail 自动填充 reply-all 收件人。Gmail forward 在完整 forwarded MIME reconstruction 实现前返回 `NOT_IMPLEMENTED` 并在 `providerSupportedActions` 中不再作为 Gmail 支持项暴露。新增 3 个单测覆盖 reply metadata/threading、reply-all 收件人推导、Gmail forward fail-closed/public capability。
+
+观察路径和工具副作用：外部事实来自官方 Google 文档 `https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send` 和 `https://developers.google.com/workspace/gmail/api/guides/threads`；本地观察为源码读取和离线 stub 单测，stub 只模拟 Gmail REST request/response，不访问真实 Gmail、OAuth、provider 或 mailbox，不读取或写入真实 Keychain。定向运行 `node test/run-tests.mjs --grep "gmail reply uses source metadata|gmail reply-all derives recipients|gmail forward is not advertised"`；随后运行 `git diff --check` 和 `npm run validate`，验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`，并在测试前归一化 Emergency Stop 测试状态。
+
+结果：定向 3 个 Gmail provider 语义单测通过；`git diff --check` 通过；`npm run validate` 通过 141 个离线测试。

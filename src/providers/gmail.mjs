@@ -1,7 +1,7 @@
 import { ConnectorError } from "../errors.mjs";
-import { requestJson } from "../http-client.mjs";
+import { requestJson as defaultRequestJson } from "../http-client.mjs";
 import { normalizeSnippet, sanitizeMessageBody } from "../sanitize.mjs";
-import { refreshAccessToken } from "./oauth.mjs";
+import { refreshAccessToken as defaultRefreshAccessToken } from "./oauth.mjs";
 
 const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -9,6 +9,8 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export function createGmailProvider(account, options = {}) {
   const secretResolver = options.secretResolver;
   const policy = options.policy;
+  const requestJson = options.requestJson || defaultRequestJson;
+  const refreshAccessToken = options.refreshAccessToken || defaultRefreshAccessToken;
 
   async function accessToken() {
     if (!account.oauth || !account.oauth.clientId || !account.oauth.refreshTokenRef) {
@@ -36,6 +38,10 @@ export function createGmailProvider(account, options = {}) {
     });
   }
 
+  async function fetchGmailJson(url, token, code, extraOptions = {}) {
+    return fetchJson(url, token, code, extraOptions, requestJson);
+  }
+
   return {
     async search({ query = "", maxResults }) {
       const token = await accessToken();
@@ -45,7 +51,7 @@ export function createGmailProvider(account, options = {}) {
         url.searchParams.set("q", query);
       }
 
-      const listPayload = await fetchJson(url, token, "GMAIL_SEARCH_FAILED");
+      const listPayload = await fetchGmailJson(url, token, "GMAIL_SEARCH_FAILED");
       const messages = listPayload.messages || [];
       const summaries = [];
 
@@ -55,7 +61,7 @@ export function createGmailProvider(account, options = {}) {
         for (const header of ["From", "To", "Subject", "Date"]) {
           detailUrl.searchParams.append("metadataHeaders", header);
         }
-        const detail = await fetchJson(detailUrl, token, "GMAIL_MESSAGE_METADATA_FAILED");
+        const detail = await fetchGmailJson(detailUrl, token, "GMAIL_MESSAGE_METADATA_FAILED");
         summaries.push(normalizeGmailSummary(account, detail, policy));
       }
 
@@ -66,7 +72,7 @@ export function createGmailProvider(account, options = {}) {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(id)}`);
       url.searchParams.set("format", "full");
-      const detail = await fetchJson(url, token, "GMAIL_MESSAGE_GET_FAILED");
+      const detail = await fetchGmailJson(url, token, "GMAIL_MESSAGE_GET_FAILED");
       return {
         ...normalizeGmailSummary(account, detail, policy),
         to: headerList(detail, "To"),
@@ -80,7 +86,7 @@ export function createGmailProvider(account, options = {}) {
     async listLabels() {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/labels`);
-      const payload = await fetchJson(url, token, "GMAIL_LABELS_LIST_FAILED");
+      const payload = await fetchGmailJson(url, token, "GMAIL_LABELS_LIST_FAILED");
       return {
         labels: (payload.labels || []).map((label) => ({
           id: label.id,
@@ -93,7 +99,7 @@ export function createGmailProvider(account, options = {}) {
     async createLabel({ name }) {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/labels`);
-      const payload = await fetchJson(
+      const payload = await fetchGmailJson(
         url,
         token,
         "GMAIL_LABEL_CREATE_FAILED",
@@ -112,13 +118,13 @@ export function createGmailProvider(account, options = {}) {
 
     async moveMessage({ id, labelId }) {
       const token = await accessToken();
-      await modifyMessage(token, id, { addLabelIds: [labelId] });
+      await modifyMessage(fetchGmailJson, token, id, { addLabelIds: [labelId] });
       return { ok: true };
     },
 
     async removeFromInbox({ id }) {
       const token = await accessToken();
-      await modifyMessage(token, id, { removeLabelIds: ["INBOX"] });
+      await modifyMessage(fetchGmailJson, token, id, { removeLabelIds: ["INBOX"] });
       return { ok: true };
     },
 
@@ -126,31 +132,31 @@ export function createGmailProvider(account, options = {}) {
 
     async markRead({ id }) {
       const token = await accessToken();
-      await modifyMessage(token, id, { removeLabelIds: ["UNREAD"] });
+      await modifyMessage(fetchGmailJson, token, id, { removeLabelIds: ["UNREAD"] });
       return { ok: true };
     },
 
     async markUnread({ id }) {
       const token = await accessToken();
-      await modifyMessage(token, id, { addLabelIds: ["UNREAD"] });
+      await modifyMessage(fetchGmailJson, token, id, { addLabelIds: ["UNREAD"] });
       return { ok: true };
     },
 
     async star({ id }) {
       const token = await accessToken();
-      await modifyMessage(token, id, { addLabelIds: ["STARRED"] });
+      await modifyMessage(fetchGmailJson, token, id, { addLabelIds: ["STARRED"] });
       return { ok: true };
     },
 
     async unstar({ id }) {
       const token = await accessToken();
-      await modifyMessage(token, id, { removeLabelIds: ["STARRED"] });
+      await modifyMessage(fetchGmailJson, token, id, { removeLabelIds: ["STARRED"] });
       return { ok: true };
     },
 
     async archive({ id }) {
       const token = await accessToken();
-      await modifyMessage(token, id, { removeLabelIds: ["INBOX"] });
+      await modifyMessage(fetchGmailJson, token, id, { removeLabelIds: ["INBOX"] });
       return { ok: true };
     },
 
@@ -160,7 +166,7 @@ export function createGmailProvider(account, options = {}) {
       const token = await accessToken();
       const raw = buildDraftMessage({ to, subject, body });
       const url = new URL(`${GMAIL_API}/drafts`);
-      const payload = await fetchJson(
+      const payload = await fetchGmailJson(
         url,
         token,
         "GMAIL_DRAFT_CREATE_FAILED",
@@ -177,7 +183,7 @@ export function createGmailProvider(account, options = {}) {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/drafts`);
       url.searchParams.set("maxResults", String(maxResults || 10));
-      const payload = await fetchJson(url, token, "GMAIL_DRAFT_LIST_FAILED");
+      const payload = await fetchGmailJson(url, token, "GMAIL_DRAFT_LIST_FAILED");
       return {
         drafts: (payload.drafts || []).map((draft) => ({
           id: draft.id,
@@ -190,7 +196,7 @@ export function createGmailProvider(account, options = {}) {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/drafts/${encodeURIComponent(id)}`);
       url.searchParams.set("format", "full");
-      const payload = await fetchJson(url, token, "GMAIL_DRAFT_GET_FAILED");
+      const payload = await fetchGmailJson(url, token, "GMAIL_DRAFT_GET_FAILED");
       const msg = payload.message || {};
       return {
         draft: {
@@ -207,7 +213,7 @@ export function createGmailProvider(account, options = {}) {
       const token = await accessToken();
       const raw = buildDraftMessage({ to, subject, body });
       const url = new URL(`${GMAIL_API}/drafts/${encodeURIComponent(id)}`);
-      await fetchJson(
+      await fetchGmailJson(
         url,
         token,
         "GMAIL_DRAFT_REPLACE_FAILED",
@@ -223,7 +229,7 @@ export function createGmailProvider(account, options = {}) {
     async deleteDraft({ id }) {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/drafts/${encodeURIComponent(id)}`);
-      await fetchJson(url, token, "GMAIL_DRAFT_DELETE_FAILED", { method: "DELETE" });
+      await fetchGmailJson(url, token, "GMAIL_DRAFT_DELETE_FAILED", { method: "DELETE" });
       return { ok: true };
     },
 
@@ -234,7 +240,7 @@ export function createGmailProvider(account, options = {}) {
       const message = buildMimeMessage({ to, cc, bcc, subject, body });
       const raw = Buffer.from(message).toString("base64url");
       const url = new URL(`${GMAIL_API}/messages/send`);
-      const response = await fetchJson(url, token, "GMAIL_SEND_FAILED", {
+      const response = await fetchGmailJson(url, token, "GMAIL_SEND_FAILED", {
         method: "POST",
         body: JSON.stringify({ raw }),
         headers: { "content-type": "application/json" },
@@ -244,42 +250,52 @@ export function createGmailProvider(account, options = {}) {
 
     async replyMessage({ threadId, messageId, to, cc, subject, body }) {
       const token = await accessToken();
-      const refs = messageId ? `<${messageId}>` : "";
-      const message = buildMimeMessage({ to, cc, subject: `Re: ${subject || ""}`, body, extraHeaders: { "In-Reply-To": refs, "References": refs } });
+      const original = await fetchMessageMetadata(fetchGmailJson, token, messageId, "GMAIL_REPLY_METADATA_FAILED");
+      const threadingHeaders = buildThreadingHeaders(original, messageId);
+      const resolvedTo = explicitOrDerivedRecipients(to, replyToRecipients(original, account.address));
+      assertHasRecipients(resolvedTo, "GMAIL_REPLY_RECIPIENTS_REQUIRED", "Gmail reply could not resolve a recipient from the source message metadata.");
+      const message = buildMimeMessage({
+        to: resolvedTo,
+        cc: normalizeAddressList(cc),
+        subject: replySubject(subject || header(original, "Subject")),
+        body,
+        extraHeaders: threadingHeaders,
+      });
       const raw = Buffer.from(message).toString("base64url");
-      const url = new URL(`${GMAIL_API}/messages/send`);
-      url.searchParams.set("uploadType", "media");
-      // Send via messages/send with threadId
       const gmailUrl = new URL(`${GMAIL_API}/messages/send`);
-      const payload = { raw, threadId };
-      const response = await fetchJson(gmailUrl, token, "GMAIL_REPLY_FAILED", {
+      const payload = { raw, threadId: threadId || original.threadId };
+      const response = await fetchGmailJson(gmailUrl, token, "GMAIL_REPLY_FAILED", {
         method: "POST", body: JSON.stringify(payload), headers: { "content-type": "application/json" },
       });
       return { ok: true, messageId: response.id, threadId: response.threadId };
     },
 
     async replyAllMessage({ threadId, messageId, to, cc, subject, body }) {
-      // Gmail reply-all: same send endpoint with threadId (Gmail auto-populates recipients)
       const token = await accessToken();
-      const refs = messageId ? `<${messageId}>` : "";
-      const message = buildMimeMessage({ to, cc, subject: `Re: ${subject || ""}`, body, extraHeaders: { "In-Reply-To": refs, "References": refs } });
+      const original = await fetchMessageMetadata(fetchGmailJson, token, messageId, "GMAIL_REPLY_ALL_METADATA_FAILED");
+      const threadingHeaders = buildThreadingHeaders(original, messageId);
+      const recipients = replyAllRecipients(original, account.address, { to, cc });
+      assertHasRecipients([...recipients.to, ...recipients.cc], "GMAIL_REPLY_ALL_RECIPIENTS_REQUIRED", "Gmail reply-all could not resolve recipients from the source message metadata.");
+      const message = buildMimeMessage({
+        to: recipients.to,
+        cc: recipients.cc,
+        subject: replySubject(subject || header(original, "Subject")),
+        body,
+        extraHeaders: threadingHeaders,
+      });
       const raw = Buffer.from(message).toString("base64url");
       const url = new URL(`${GMAIL_API}/messages/send`);
-      const response = await fetchJson(url, token, "GMAIL_REPLY_ALL_FAILED", {
-        method: "POST", body: JSON.stringify({ raw, threadId }), headers: { "content-type": "application/json" },
+      const response = await fetchGmailJson(url, token, "GMAIL_REPLY_ALL_FAILED", {
+        method: "POST", body: JSON.stringify({ raw, threadId: threadId || original.threadId }), headers: { "content-type": "application/json" },
       });
       return { ok: true, messageId: response.id, threadId: response.threadId };
     },
 
     async forwardMessage({ messageId, to, cc, subject, body }) {
-      const token = await accessToken();
-      const message = buildMimeMessage({ to, cc, subject: `Fwd: ${subject || ""}`, body });
-      const raw = Buffer.from(message).toString("base64url");
-      const url = new URL(`${GMAIL_API}/messages/send`);
-      const response = await fetchJson(url, token, "GMAIL_FORWARD_FAILED", {
-        method: "POST", body: JSON.stringify({ raw }), headers: { "content-type": "application/json" },
+      throw new ConnectorError("Gmail forward is not implemented because Gmail API has no forward endpoint and this connector does not yet reconstruct full forwarded MIME content.", {
+        code: "NOT_IMPLEMENTED",
+        safeDetails: { provider: "gmail", action: "message.forward", messageId },
       });
-      return { ok: true, messageId: response.id, threadId: response.threadId };
     },
 
     // ── Trash / delete ────────────────────────────────────────────
@@ -287,14 +303,14 @@ export function createGmailProvider(account, options = {}) {
     async trashMessage({ id }) {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(id)}/trash`);
-      await fetchJson(url, token, "GMAIL_TRASH_FAILED", { method: "POST" });
+      await fetchGmailJson(url, token, "GMAIL_TRASH_FAILED", { method: "POST" });
       return { ok: true, id };
     },
 
     async deletePermanent({ id }) {
       const token = await accessToken();
       const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(id)}`);
-      await fetchJson(url, token, "GMAIL_DELETE_FAILED", { method: "DELETE" });
+      await fetchGmailJson(url, token, "GMAIL_DELETE_FAILED", { method: "DELETE" });
       return { ok: true, id };
     },
   };
@@ -302,7 +318,7 @@ export function createGmailProvider(account, options = {}) {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-async function fetchJson(url, token, code, extraOptions = {}) {
+async function fetchJson(url, token, code, extraOptions = {}, requestJson) {
   const response = await requestJson(url, {
     method: extraOptions.method || "GET",
     headers: {
@@ -324,9 +340,18 @@ async function fetchJson(url, token, code, extraOptions = {}) {
   return payload;
 }
 
-async function modifyMessage(token, messageId, modification) {
+async function fetchMessageMetadata(fetchGmailJson, token, messageId, code) {
+  const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(messageId)}`);
+  url.searchParams.set("format", "metadata");
+  for (const name of ["Message-ID", "References", "Reply-To", "From", "To", "Cc", "Subject"]) {
+    url.searchParams.append("metadataHeaders", name);
+  }
+  return fetchGmailJson(url, token, code);
+}
+
+async function modifyMessage(fetchGmailJson, token, messageId, modification) {
   const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(messageId)}/modify`);
-  await fetchJson(
+  await fetchGmailJson(
     url,
     token,
     "GMAIL_MODIFY_FAILED",
@@ -336,6 +361,100 @@ async function modifyMessage(token, messageId, modification) {
       headers: { "content-type": "application/json" },
     },
   );
+}
+
+function buildThreadingHeaders(original, sourceMessageId) {
+  const originalMessageId = header(original, "Message-ID").trim();
+  if (!originalMessageId) {
+    throw new ConnectorError("Gmail reply cannot be safely threaded because the source message has no RFC Message-ID header.", {
+      code: "GMAIL_REPLY_THREADING_UNSUPPORTED",
+      safeDetails: { sourceMessageId },
+    });
+  }
+  const previousReferences = header(original, "References").trim();
+  return {
+    "In-Reply-To": originalMessageId,
+    References: [previousReferences, originalMessageId].filter(Boolean).join(" "),
+  };
+}
+
+function replySubject(value) {
+  const subject = String(value || "").trim();
+  if (/^re:/iu.test(subject)) return subject;
+  return `Re: ${subject}`;
+}
+
+function explicitOrDerivedRecipients(explicit, derived) {
+  const explicitList = normalizeAddressList(explicit);
+  return explicitList.length ? explicitList : derived;
+}
+
+function replyToRecipients(original, ownAddress) {
+  const primary = headerAddressList(original, "Reply-To").length
+    ? headerAddressList(original, "Reply-To")
+    : headerAddressList(original, "From");
+  return uniqueAddresses(withoutOwnAddress(primary, ownAddress));
+}
+
+function replyAllRecipients(original, ownAddress, explicit) {
+  const explicitTo = normalizeAddressList(explicit.to);
+  const explicitCc = normalizeAddressList(explicit.cc);
+  if (explicitTo.length || explicitCc.length) {
+    return { to: explicitTo, cc: explicitCc };
+  }
+
+  const to = replyToRecipients(original, ownAddress);
+  const cc = uniqueAddresses(withoutOwnAddress([
+    ...headerAddressList(original, "To"),
+    ...headerAddressList(original, "Cc"),
+  ], ownAddress).filter((item) => !to.some((recipient) => sameAddress(recipient, item))));
+  return { to, cc };
+}
+
+function assertHasRecipients(recipients, code, message) {
+  if (normalizeAddressList(recipients).length) return;
+  throw new ConnectorError(message, { code });
+}
+
+function headerAddressList(message, name) {
+  return normalizeAddressList(header(message, name));
+}
+
+function normalizeAddressList(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item || "").trim()).filter(Boolean);
+  }
+  return String(value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function withoutOwnAddress(addresses, ownAddress) {
+  const own = normalizeAddressIdentity(ownAddress);
+  return addresses.filter((item) => normalizeAddressIdentity(item) !== own);
+}
+
+function uniqueAddresses(addresses) {
+  const seen = new Set();
+  const result = [];
+  for (const item of addresses) {
+    const key = normalizeAddressIdentity(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+  }
+  return result;
+}
+
+function sameAddress(a, b) {
+  return normalizeAddressIdentity(a) === normalizeAddressIdentity(b);
+}
+
+function normalizeAddressIdentity(value) {
+  const text = String(value || "").trim();
+  const match = text.match(/<([^>]+)>/u);
+  return (match ? match[1] : text).trim().toLowerCase();
 }
 
 function buildDraftMessage({ to, subject, body }) {

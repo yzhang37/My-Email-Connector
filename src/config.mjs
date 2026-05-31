@@ -202,18 +202,7 @@ export function listPublicAccounts(config) {
 
 function providerSupportedActions(provider) {
   // Actions the provider adapter actually implements (not necessarily allowed by policy).
-  if (provider === "mock") {
-    return [
-      "search", "get",
-      "labels.list", "label.create", "message.move", "message.removeInbox",
-      "message.markRead", "message.markUnread", "message.star", "message.unstar", "message.archive",
-      "message.moveToReview", "message.moveToDeletionCandidate",
-      "draft.create", "draft.list", "draft.get", "draft.replace", "draft.delete",
-      "message.send", "message.reply", "message.replyAll", "message.forward",
-      "message.trash", "message.deletePermanent",
-    ];
-  }
-  return [
+  const actions = [
     "search", "get",
     "labels.list", "label.create", "message.move", "message.removeInbox",
     "message.markRead", "message.markUnread", "message.star", "message.unstar", "message.archive",
@@ -222,6 +211,10 @@ function providerSupportedActions(provider) {
     "message.send", "message.reply", "message.replyAll", "message.forward",
     "message.trash", "message.deletePermanent",
   ];
+  if (provider === "gmail") {
+    return actions.filter((action) => action !== "message.forward");
+  }
+  return actions;
 }
 
 export function getAccount(config, selector) {

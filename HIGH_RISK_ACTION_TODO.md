@@ -15,7 +15,7 @@
 
 ## Provider Scope 与语义
 
-- [ ] 根据 provider 官方文档重新评估 Gmail reply / reply-all / forward 实现，不能假设带 `threadId` 调用 `messages.send` 会自动填充收件人或完整保持用户期望的转发语义。阻塞项：需要 Google Gmail API 官方文档或 live provider 验证。
+- [x] 根据 provider 官方文档重新评估 Gmail reply / reply-all / forward 实现：Google 官方文档确认 `messages.send` 只发送 MIME `To` / `Cc` / `Bcc` header 中的收件人，`threadId` 只负责归入会话且还要求 RFC `References` / `In-Reply-To` 和 `Subject` 匹配。Gmail reply / reply-all 现在会先读取源邮件 metadata 并自行构造收件人、threading headers 和 subject；Gmail forward 在完整 forwarded MIME reconstruction 实现前 fail closed，并不再作为 Gmail `providerSupportedActions` 暴露。`gmail reply uses source metadata for threading and recipients`、`gmail reply-all derives recipients instead of relying on Gmail auto-population`、`gmail forward is not advertised until full forwarded MIME reconstruction exists` 覆盖该契约。
 - [ ] 为 `message.replyAll` 增加 absent-provider-method 测试：当前 core 代码没有 `replyAllMessage || replyMessage` fallback，但现有测试只覆盖 mock provider 显式 `replyAllMessage` 成功路径，不能证明缺失方法时不会 fallback。
 - [ ] 在真实 OAuth setup 明确进入范围时，运行 Gmail 的 send、trash、permanent delete、reply、replyAll、forward live validation。阻塞项：需要真实 Gmail OAuth setup 和网络访问。
 - [ ] 在真实 OAuth setup 明确进入范围时，运行 Microsoft Graph 的 send、trash、permanent delete、reply、replyAll、forward live validation。阻塞项：需要真实 Microsoft Graph OAuth setup 和网络访问。

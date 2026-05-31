@@ -14,6 +14,7 @@ import { MATCH_MARKERS, createNaiveSequenceMatcher } from "../src/sequence-match
 import { sharedAuditor } from "../src/audit.mjs";
 import { createPendingAction, confirmPendingAction, verifyPendingActionIntegrity } from "../src/pending-actions.mjs";
 import { buildPermissionWarnings } from "../src/warnings.mjs";
+import { createGmailProvider } from "../src/providers/gmail.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tests = [];
@@ -83,6 +84,10 @@ function emergencyStopTestConnector(emergencyStop) {
     ],
   }, root);
   return createConnector({ config, emergencyStop });
+}
+
+function decodeRawEmail(raw) {
+  return Buffer.from(raw, "base64url").toString("utf8");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1025,6 +1030,139 @@ test("provider capability failures before w.run are audited", async () => {
     const capabilityAudit = audit.entries.find((e) => e.action === c.action && e.account === `${accountId}@e.com` && e.outcome === "error" && e.error?.code === "NOT_IMPLEMENTED");
     assert.ok(capabilityAudit, `${c.action} provider capability failure must be audited`);
   }
+});
+
+test("gmail reply uses source metadata for threading and recipients", async () => {
+  const calls = [];
+  const provider = createGmailProvider({
+    accountId: "gmail_reply_semantics",
+    provider: "gmail",
+    address: "me@example.com",
+    oauth: { clientId: "client-id", refreshTokenRef: { type: "memory", key: "refresh" } },
+  }, {
+    policy: { bodyCharLimit: 1000, snippetCharLimit: 200 },
+    secretResolver: { resolve: async () => "refresh-token" },
+    refreshAccessToken: async () => "access-token",
+    requestJson: async (url, options) => {
+      const target = new URL(url);
+      calls.push({ target, options });
+      if (target.pathname.endsWith("/messages/gmail-source-1")) {
+        assert.equal(target.searchParams.get("format"), "metadata", "reply must read source metadata");
+        return { ok: true, status: 200, json: {
+          id: "gmail-source-1",
+          threadId: "thread-1",
+          payload: { headers: [
+            { name: "Message-ID", value: "<rfc-source-1@example.com>" },
+            { name: "References", value: "<rfc-root@example.com>" },
+            { name: "Reply-To", value: "Reply Sender <reply@example.com>" },
+            { name: "From", value: "Sender <sender@example.com>" },
+            { name: "To", value: "Me <me@example.com>, Other <other@example.com>" },
+            { name: "Cc", value: "Copy <copy@example.com>" },
+            { name: "Subject", value: "Original subject" },
+          ] },
+        } };
+      }
+      if (target.pathname.endsWith("/messages/send")) {
+        return { ok: true, status: 200, json: { id: "sent-reply", threadId: "thread-1" } };
+      }
+      throw new Error(`Unexpected Gmail request: ${target.href}`);
+    },
+  });
+
+  const result = await provider.replyMessage({ messageId: "gmail-source-1", body: "Thanks" });
+  assert.equal(result.ok, true, "reply should send");
+
+  const sendCall = calls.find((call) => call.target.pathname.endsWith("/messages/send"));
+  assert.ok(sendCall, "reply must call messages.send");
+  const payload = JSON.parse(sendCall.options.body);
+  assert.equal(payload.threadId, "thread-1", "reply must attach the source threadId");
+  const raw = decodeRawEmail(payload.raw);
+  assert.ok(raw.includes("To: Reply Sender <reply@example.com>"), "reply must derive recipient from Reply-To");
+  assert.ok(raw.includes("Subject: =?UTF-8?B?UmU6IE9yaWdpbmFsIHN1YmplY3Q=?="), "reply subject should preserve Re: subject");
+  assert.ok(raw.includes("In-Reply-To: <rfc-source-1@example.com>"), "reply must use RFC Message-ID for In-Reply-To");
+  assert.ok(raw.includes("References: <rfc-root@example.com> <rfc-source-1@example.com>"), "reply must append source Message-ID to References");
+  assert.ok(!raw.includes("<gmail-source-1>"), "reply must not use Gmail internal id as an RFC Message-ID");
+});
+
+test("gmail reply-all derives recipients instead of relying on Gmail auto-population", async () => {
+  const calls = [];
+  const provider = createGmailProvider({
+    accountId: "gmail_reply_all_semantics",
+    provider: "gmail",
+    address: "me@example.com",
+    oauth: { clientId: "client-id", refreshTokenRef: { type: "memory", key: "refresh" } },
+  }, {
+    policy: { bodyCharLimit: 1000, snippetCharLimit: 200 },
+    secretResolver: { resolve: async () => "refresh-token" },
+    refreshAccessToken: async () => "access-token",
+    requestJson: async (url, options) => {
+      const target = new URL(url);
+      calls.push({ target, options });
+      if (target.pathname.endsWith("/messages/gmail-source-2")) {
+        return { ok: true, status: 200, json: {
+          id: "gmail-source-2",
+          threadId: "thread-2",
+          payload: { headers: [
+            { name: "Message-ID", value: "<rfc-source-2@example.com>" },
+            { name: "From", value: "Sender <sender@example.com>" },
+            { name: "To", value: "Me <me@example.com>, Other <other@example.com>" },
+            { name: "Cc", value: "Copy <copy@example.com>, Sender <sender@example.com>" },
+            { name: "Subject", value: "Team topic" },
+          ] },
+        } };
+      }
+      if (target.pathname.endsWith("/messages/send")) {
+        return { ok: true, status: 200, json: { id: "sent-reply-all", threadId: "thread-2" } };
+      }
+      throw new Error(`Unexpected Gmail request: ${target.href}`);
+    },
+  });
+
+  const result = await provider.replyAllMessage({ messageId: "gmail-source-2", body: "Looping in everyone" });
+  assert.equal(result.ok, true, "reply-all should send");
+
+  const sendCall = calls.find((call) => call.target.pathname.endsWith("/messages/send"));
+  const payload = JSON.parse(sendCall.options.body);
+  assert.equal(payload.threadId, "thread-2", "reply-all must attach the source threadId");
+  const raw = decodeRawEmail(payload.raw);
+  assert.ok(raw.includes("To: Sender <sender@example.com>"), "reply-all must include original sender");
+  assert.ok(raw.includes("Cc: Other <other@example.com>, Copy <copy@example.com>"), "reply-all must include other original recipients");
+  assert.ok(!raw.includes("Me <me@example.com>"), "reply-all must exclude the authenticated mailbox address");
+});
+
+test("gmail forward is not advertised until full forwarded MIME reconstruction exists", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "gmail_forward_semantics",
+    provider: "gmail",
+    address: "me@example.com",
+    accountSelectorRules: ["gmail_forward_semantics"],
+    oauth: { clientId: "client-id", refreshTokenRef: { type: "memory", key: "refresh" }, scope: "https://www.googleapis.com/auth/gmail.send" },
+    permissions: { inheritGlobal: true, allowedActions: ["message.forward"], confirmationRequired: [], deniedActions: [] },
+  }]})});
+  const [account] = connector.listAccounts().accounts;
+  assert.equal(account.provider, "gmail", "test account should be Gmail");
+  assert.equal(account.providerSupportedActions.includes("message.forward"), false, "Gmail must not advertise forward support while it is fail-closed");
+
+  let requestCount = 0;
+  const provider = createGmailProvider({
+    accountId: "gmail_forward_semantics",
+    provider: "gmail",
+    address: "me@example.com",
+    oauth: { clientId: "client-id", refreshTokenRef: { type: "memory", key: "refresh" } },
+  }, {
+    policy: { bodyCharLimit: 1000, snippetCharLimit: 200 },
+    secretResolver: { resolve: async () => "refresh-token" },
+    refreshAccessToken: async () => "access-token",
+    requestJson: async () => {
+      requestCount += 1;
+      return { ok: true, status: 200, json: {} };
+    },
+  });
+  await assert.rejects(
+    () => provider.forwardMessage({ messageId: "gmail-source-3", to: ["dest@example.com"], body: "FYI" }),
+    (error) => error.code === "NOT_IMPLEMENTED",
+  );
+  assert.equal(requestCount, 0, "Gmail forward should fail closed before any Gmail API request");
 });
 
 test("pending confirm resolves provider by internal accountId, not selector text", async () => {
