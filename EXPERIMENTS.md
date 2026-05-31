@@ -524,3 +524,45 @@ Result:
   which is misleading because no trash execution happened.
 - Graph provider still lacks send/trash/deletePermanent. Reply/replyAll/forward
   and connector-surfaced deletePermanent remain absent.
+
+## 2026-05-30 - High-Risk Actions Recheck After DeletePermanent Commits
+
+Context:
+
+- User asked whether to believe another "done" claim after commits adding
+  send/trash confirmation, Graph provider support, and permanent delete.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and latest git log.
+- Inspected latest `src/core.mjs`, `src/mcp-server.mjs`, `src/cli.mjs`,
+  `src/providers/microsoft-graph.mjs`, `src/pending-actions.mjs`, tests, and
+  docs.
+- Ran static checks: `node --check src/core.mjs` and
+  `node --check src/mcp-server.mjs`.
+- Ran MCP `tools/list` without connector config.
+- Ran mock/in-memory probes for send, trash, and permanent-delete confirmation
+  and dry-run behavior. These avoided `normalizeConfig` and live providers.
+
+Observation path and harness side effects:
+
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- Mock probes did not call global permissions secure-store initialization.
+- Emergency Stop read gate may read macOS Keychain, but no write was performed.
+
+Result:
+
+- Send confirmation now executes successfully with mock provider.
+- Trash and permanent-delete confirmation now execute, and Graph provider
+  methods now exist for send/trash/deletePermanent.
+- `email_delete_permanent` is now exposed through MCP and core.
+- Remaining hard issue: multi-message trash/delete confirmation is misleading.
+  The first call creates a pending action with `targetIds` containing only the
+  first message id, and the confirmation plan only displays that id, but
+  execution uses `payload.messageIds` and mutates all requested ids. Audit also
+  records only the first id. This violates the confirmation/audit target binding
+  design and should be fixed before live multi-message trash/delete tests.
+- Reply/replyAll/forward are still only action ids and scope-map entries; no
+  core/MCP/CLI/provider execution surface exists.
+- Tests still lack direct coverage for send/trash/deletePermanent confirmation
+  and multi-target confirmation binding.

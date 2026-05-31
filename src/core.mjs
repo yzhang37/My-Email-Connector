@@ -478,11 +478,13 @@ export function createConnector(options = {}) {
       guard("email_trash");
       const ids = input.messageIds || [];
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_TRASH, account, purpose: input.purpose, pendingParams: { messageIds: ids } });
+      const w = wrap({ action: ACTIONS.MESSAGE_TRASH, account, purpose: input.purpose });
       if (!provider.trashMessage) throw new ConnectorError("Trash not supported by this provider.", { code: "NOT_IMPLEMENTED" });
-      for (const id of ids) {
-        await w.run([id], () => provider.trashMessage({ id }));
-      }
+      await w.run(ids, async () => {
+        for (const id of ids) {
+          await provider.trashMessage({ id });
+        }
+      });
       const isDry = isDryRun(config.policy);
       return { ok: true, trashed: isDry ? 0 : ids.length, dryRun: isDry || undefined };
     },
@@ -492,11 +494,13 @@ export function createConnector(options = {}) {
       guard("email_delete_permanent");
       const ids = input.messageIds || [];
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_DELETE_PERMANENT, account, purpose: input.purpose, pendingParams: { messageIds: ids } });
+      const w = wrap({ action: ACTIONS.MESSAGE_DELETE_PERMANENT, account, purpose: input.purpose });
       if (!provider.deletePermanent) throw new ConnectorError("Permanent delete not supported by this provider.", { code: "NOT_IMPLEMENTED" });
-      for (const id of ids) {
-        await w.run([id], () => provider.deletePermanent({ id }));
-      }
+      await w.run(ids, async () => {
+        for (const id of ids) {
+          await provider.deletePermanent({ id });
+        }
+      });
       const isDry = isDryRun(config.policy);
       return { ok: true, deleted: isDry ? 0 : ids.length, dryRun: isDry || undefined };
     },
@@ -765,12 +769,12 @@ async function executeAction(action, account, targetIds, provider, payload = {},
       await provider.sendMessage({ to: payload.to || [], cc: payload.cc, bcc: payload.bcc, subject: payload.subject, body: payload.body });
       return { ok: true, action, targetIds };
     case "message.trash":
-      for (const tid of (payload.messageIds || targetIds)) {
+      for (const tid of targetIds) {
         if (tid) await provider.trashMessage({ id: tid });
       }
       return { ok: true, action, targetIds };
     case "message.deletePermanent":
-      for (const tid of (payload.messageIds || targetIds)) {
+      for (const tid of targetIds) {
         if (tid) await provider.deletePermanent({ id: tid });
       }
       return { ok: true, action, targetIds };
