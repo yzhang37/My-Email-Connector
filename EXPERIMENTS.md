@@ -2299,6 +2299,8 @@ Result:
 
 追加纠偏：用户指出 live provider 写验证在 `PLAN.md` 中是 `DEFER`，不应计为当前打开任务；复核发现 Microsoft Graph `ccRecipients` 处理同样位于 `PLAN.md` 的 `DEFER` Current Work。已将这两项从 `RESOURCE_WARNING.md` 当前打开项移入“已过时/已合并/已延后项”，标记为 `[x] 已延后`。随后运行 `npm run validate`，通过 146 个离线测试。当前 `RESOURCE_WARNING.md` 剩 10 个未勾选打开项，其中 4 个当前开放项和 6 个架构债。
 
+追加纠偏 2：用户追问 draft deletion challenge-response 和 redaction 是否属于此前文档沟通过的任务。复核 `PLAN.md`、`RESOURCE_WARNING.md`、README、设计文档、源码和测试后确认：draft deletion challenge-response 不是此前明确接受的必修项，当前实现只是 boolean `--confirm` 的已知 UX 边界；redaction 来自现有 `sanitize.mjs` best-effort 脱敏和安全 caveat，不是当前接受的独立修复任务。已将 provider live edge cases、draft deletion challenge-response、redaction 从 `RESOURCE_WARNING.md` 当前打开项移入“已延后/说明项”，并把 `PLAN.md` 中对应 OPEN 改为 CAVEAT / PRODUCT UX DECISION。随后运行 `git diff --check` 和 `npm run validate`，均通过；`npm run validate` 通过 146 个离线测试。当前 `RESOURCE_WARNING.md` 剩 7 个未勾选打开项，其中 1 个当前开放项和 6 个架构债。
+
 ## 2026-05-31 - RESOURCE_WARNING 退役项迁入 PLAN
 
 背景：用户要求严格处理 `RESOURCE_WARNING.md` 中的 `已过时/已合并/已延后项`，把整段迁入 `PLAN.md`，然后清理过时重复内容。

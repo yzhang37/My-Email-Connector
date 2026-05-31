@@ -9,9 +9,12 @@
 ## 当前打开项
 
 - [ ] audit persistence 的位置、保留策略、格式、append-only 保证和写失败策略仍未决定。当前 audit trail 是 in-memory；如果未来换成文件或数据库，需要先定 fail-open / fail-closed / warning 策略。
-- [ ] provider live edge cases 仍未闭环：Gmail label 与 Microsoft Graph folder 语义不同，真实账号下的边界行为可能和 mock/offline 测试不同。
-- [ ] draft deletion 仍是 boolean `--confirm`，不是 challenge-response；这不是当前安全阻塞项，但属于确认 UX 的已知不足。
-- [ ] redaction 只覆盖明显 token、secret、API key 和验证码模式，不声称完美检测；后续如要处理更多真实邮件，需要继续扩展和验证。
+
+## 已延后/说明项
+
+- [x] 已延后：provider live edge cases 已由 `PLAN.md` Current Work / Validation caveat 承接。Gmail labels 与 Microsoft Graph folders 的真实边界需要 live provider 环境验证，不应在本文件重复算作当前施工任务。
+- [x] 已延后：draft deletion 的 boolean `--confirm` 不是当前安全阻塞项，也不是此前明确接受的必修功能；如果以后要统一破坏性 CLI 的 challenge-response UX，再作为产品 UX 决策处理。
+- [x] 已延后：redaction 覆盖明显 token、secret、API key 和验证码模式，但不承诺完美检测。这是现有 best-effort 安全边界说明，不是当前接受的独立修复任务；未来处理更多真实邮件正文时再按需求扩展。
 
 ## 架构债
 
