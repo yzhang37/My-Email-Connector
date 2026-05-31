@@ -1032,6 +1032,35 @@ test("provider capability failures before w.run are audited", async () => {
   }
 });
 
+test("replyAll absent provider method does not fall back to replyMessage", async () => {
+  let replyCalled = false;
+  const connector = createConnector({
+    config: normalizeConfig({ version: 1, accounts: [{
+      accountId: "reply_all_no_fallback",
+      provider: "mock",
+      address: "reply_all_no_fallback@e.com",
+      accountSelectorRules: ["reply_all_no_fallback"],
+      mockFile: "fixtures/mock-mailbox.json",
+      permissions: { inheritGlobal: true, allowedActions: ["message.replyAll"], confirmationRequired: [], deniedActions: [] },
+    }]}),
+    providerFactory: () => ({
+      replyMessage: async () => {
+        replyCalled = true;
+        return { ok: true };
+      },
+    }),
+  });
+  sharedAuditor().clear();
+  await assert.rejects(
+    () => connector.replyAllMessage({ account: "reply_all_no_fallback", messageId: "mock-001", body: "body", purpose: "replyAll absent method no fallback regression" }),
+    (error) => error.code === "NOT_IMPLEMENTED",
+  );
+  assert.equal(replyCalled, false, "replyAll must not fall back to provider.replyMessage");
+  const audit = connector.listAudit();
+  const entry = audit.entries.find((item) => item.action === ACTIONS.MESSAGE_REPLY_ALL && item.account === "reply_all_no_fallback@e.com" && item.outcome === "error" && item.error?.code === "NOT_IMPLEMENTED");
+  assert.ok(entry, "missing replyAll provider method must be audited");
+});
+
 test("gmail reply uses source metadata for threading and recipients", async () => {
   const calls = [];
   const provider = createGmailProvider({

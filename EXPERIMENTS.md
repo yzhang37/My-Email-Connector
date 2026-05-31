@@ -2206,3 +2206,13 @@ Result:
 观察路径和工具副作用：外部事实来自官方 Google 文档 `https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send` 和 `https://developers.google.com/workspace/gmail/api/guides/threads`；本地观察为源码读取和离线 stub 单测，stub 只模拟 Gmail REST request/response，不访问真实 Gmail、OAuth、provider 或 mailbox，不读取或写入真实 Keychain。定向运行 `node test/run-tests.mjs --grep "gmail reply uses source metadata|gmail reply-all derives recipients|gmail forward is not advertised"`；随后运行 `git diff --check` 和 `npm run validate`，验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`，并在测试前归一化 Emergency Stop 测试状态。
 
 结果：定向 3 个 Gmail provider 语义单测通过；`git diff --check` 通过；`npm run validate` 通过 141 个离线测试。
+
+## 2026-05-31 - 高风险 provider 语义：replyAll absent-provider-method no fallback
+
+背景：用户要求继续下一条 `HIGH_RISK_ACTION_TODO.md`，即为 `message.replyAll` 增加 absent-provider-method 测试，证明缺少 `provider.replyAllMessage` 时不会 fallback 到 `provider.replyMessage`。
+
+动作：新增 `replyAll absent provider method does not fall back to replyMessage` 单元测试，构造一个只有 `replyMessage`、没有 `replyAllMessage` 的 providerFactory；调用 `connector.replyAllMessage()` 时必须返回 `NOT_IMPLEMENTED`，必须写入 `message.replyAll` error audit，并且 `replyMessage` spy 不能被调用。同步勾选 `HIGH_RISK_ACTION_TODO.md` 对应项，并更新 `PLAN.md` 完成态、Current Work 和验证数量。
+
+观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "replyAll absent provider method does not fall back"`，随后运行 `git diff --check` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`，并在测试前归一化 Emergency Stop 测试状态。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：定向 no-fallback 单测通过；`git diff --check` 通过；`npm run validate` 通过 142 个离线测试。
