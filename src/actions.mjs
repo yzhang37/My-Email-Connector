@@ -157,7 +157,13 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
       try {
         assertWriteAllowed(action, policy, accountPermissions);
       } catch (e) {
-        if (e.code === "CONFIRMATION_REQUIRED") { /* reads don't need confirm */ }
+        if (e.code === "CONFIRMATION_REQUIRED") {
+          // Read actions cannot require confirmation — treat as config error.
+          throw new ConnectorError(
+            `Read action "${action}" is configured as confirmationRequired. Read actions cannot require two-phase confirmation.`,
+            { code: "CONFIG_ERROR", safeDetails: { action } },
+          );
+        }
         else {
           auditor.record({ action, account: accountAddress, purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: toSafeError(e) });
           throw e;
