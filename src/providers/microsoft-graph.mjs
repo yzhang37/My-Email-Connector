@@ -23,7 +23,7 @@ export function createGraphProvider(account, options = {}) {
       client_id: account.oauth.clientId,
       refresh_token: refreshToken,
       grant_type: "refresh_token",
-      scope: account.oauth.scope || "https://graph.microsoft.com/Mail.ReadWrite offline_access",
+      scope: account.oauth.scope || "https://graph.microsoft.com/Mail.Read offline_access",
     };
 
     if (account.oauth.clientSecretRef) {
