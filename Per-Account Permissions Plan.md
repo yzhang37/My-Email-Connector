@@ -199,7 +199,7 @@ emergencyStop > permission deny > permission confirm > permission allow > unset 
 ```
 
 开启后**所有 mailbox command** 直接返回 CONNECTOR_EMERGENCY_STOP，不过 account resolver。
-明确允许绕过的 MCP tool：`email_connector_status`、`email_emergency_stop_enable`。当前实现中 `email_audit_list` 也没有走 Emergency Stop gate，事实上可在 Emergency Stop 开启时读取；这是否作为诊断端点正式允许绕过仍是待决策问题，见 `ERROR_EMERGENCY_STOP.md`。
+明确允许绕过的 MCP tool：`email_connector_status`、`email_emergency_stop_enable`、诊断端点 `email_audit_list`。`email_audit_list` 在 Emergency Stop 开启后仍可读取审计记录，这是已接受的诊断绕过设计；当前完成态见 `PLAN.md`。
 
 **`email_connector_status` 在 Emergency Stop 损坏时也必须能运行。**
 它不修、不关 Emergency Stop，只报告状态（含 invalid/unreadable），
@@ -399,24 +399,15 @@ confirm pending action
 
 不要把下面这些都包装成"低风险 caveat"。它们的级别不同：
 
-1. Secure-store 权限管理还没闭环。
-   `promote-to-secure-store` 命令主体已经存在；账号有 `permissionsRef` 时，
-   admin `set` / `unset` / `reset` / `repair` 也会写 secure store。剩余缺口是：
-   必须检查 secure-store 写入失败；不能在不该初始化时静默创建缺失/损坏的账号权限；
-   还要补 promote 和 admin secure-store 写入的直接测试。
+1. Warning 输出不统一。
+   当前运行时使用 `warnings`，旧 `_warnings` 形态已经从源码中消失；剩余缺口是 MCP search/get/message output schema 尚未稳定声明该字段，`INSECURE_LOCAL_PERMISSION_STORE` warning builder 仍分散在 core/action wrapper 中。这不影响 allow/deny 决策，但影响 MCP/CLI 调用方稳定解析，应统一成一个公开字段和共享 builder。
 
-2. Warning 输出不统一。
-   当前部分路径返回 `warnings`，部分 read 路径挂在 `_warnings`。这不影响 allow/deny
-   决策，但影响 MCP/CLI 调用方稳定解析，应统一成一个公开字段。
-
-3. 高风险 action 代码面已经闭环，但 live provider validation 还没全闭环。
+2. 高风险 action 代码面主体已经完成，但 confirm-time raw payload hash、部分 confirm-time gate failure audit、provider capability audit 和 live provider validation 还没全闭环。
    当前 MCP/core/provider/CLI 主体已经有 `email_send`、`email_trash`、
    `email_delete_permanent`、`email_reply`、`email_reply_all`、`email_forward`；
-   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。这不是命令
-   暴露或 replyAll 实现缺口；剩余缺口是 live Gmail/Microsoft Graph 写操作还没跑，
-   provider-specific 语义仍需实测。
+   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。剩余缺口以 `PLAN.md` 的 Current Work 为准：confirm 最终执行仍有 accountId/provider lookup 风险、raw execution payload 还未重新逐字段 hash 校验、部分确认失败和 provider capability 失败 audit 仍需补齐、live Gmail/Microsoft Graph 写操作还没跑，provider-specific 语义仍需实测。
 
-4. Audit 覆盖范围已经扩到诊断端点，但还不是生产级审计系统。
+3. Audit 覆盖范围已经扩到诊断端点，但还不是生产级审计系统。
    `listAccounts`、`health`、`connectorStatus` 当前会写 audit。剩余问题不是这几个
    端点缺 audit，而是 audit 仍是内存日志，且所有前置 gate / 配置错误是否都必须审计
    还需要继续收口。
@@ -549,6 +540,5 @@ CLI 可接受短别名（如 `archive`），但内部必须规范化。
 
 1. Live validation：Gmail/Microsoft Graph 的 send/trash/delete/reply/reply-all/forward
    写操作还没用真实 OAuth 环境验证。
-2. Secure-store permissions 管理：补 promote/admin secure-store 写入测试和写失败
-   错误处理。
-3. Warning 输出统一：把 `warnings` / `_warnings` 收敛成一个公开字段。
+2. Confirm-time 和 provider capability 审计/绑定缺口：按 `PLAN.md` Current Work 补齐 raw execution payload hash 校验、confirm-time permission/config audit、provider capability audit 和最终 provider lookup。
+3. Warning 输出统一：以顶层 `warnings` 为公开字段，同步 MCP schema 并抽出共享 warning builder。

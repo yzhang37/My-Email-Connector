@@ -4,7 +4,7 @@
 
 未勾选的条目保持未完成状态，直到代码、测试和文档一起修复并有明确验证证据。
 
-审计范围：当前工作树的源码、测试、配置示例、README、docs、skills、PLAN、DONE、TODO 清单和实验记录。
+审计范围：当前工作树的源码、测试、配置示例、README、docs、skills、PLAN、TODO 清单和实验记录。
 
 审计限制：本次记录基于静态检查和引用关系检查，没有执行 live Gmail、Microsoft Graph、OAuth、Keychain 或真实邮箱操作。不要把本文件当作 live-provider 验证结果。
 
@@ -12,8 +12,8 @@
 
 ## 16 类问题总览
 
-- [ ] `alias` 兼容层残留需要继续清理：测试和部分历史记录仍保留 legacy alias 语义；当前 README/PLAN 已改为只认 `accountId` 和 `accountSelectorRules`。
-- [ ] `accountNames` 未来字段还在测试或历史记录里维持“忽略”语义；当前长文档已避免把它写成有效配置字段。
+- [x] `alias` 兼容层残留已清理到当前契约边界：当前代码和当前态文档只认 `accountId` 与 `accountSelectorRules`；剩余命中是“legacy alias removed / 不参与 selector”的回归或说明。
+- [x] `accountNames` 未来字段不再作为当前契约字段维护；当前源码、测试和当前态长文档没有把它写成有效配置字段，剩余命中只在历史实验记录中。
 - [x] 旧的 `writeAllowlist` / 全局 `requiresConfirmation` 曾暴露在 policy、MCP schema 和 tool 描述里；当前源码里的 public policy、MCP schema 和 tool description 已使用 per-account permissions 语义，剩余命中是历史记录或 TODO 说明。
 - [x] 普通写命令里的 `--confirm` / `input.confirm` / `confirmed` 直通曾是旧路径；当前普通 send/reply/forward/trash/delete 不再传 confirm，`actionWrapper` 也不再接收无效 `confirmed` 参数，`--confirm` 只保留给 `draft-delete` 和 permissions 子命令语义。
 - [ ] warning 形态和 warning builder 仍需统一：当前源码已没有 `_warnings` 字段，但 `warnings` 字段未被 MCP search/get/message schema 稳定声明，`INSECURE_LOCAL_PERMISSION_STORE` 逻辑仍在 core 和 action wrapper 中重复。
@@ -21,12 +21,12 @@
 - [x] `getMessageMeta` provider surface 曾没有真实外部调用；当前 Gmail/Graph provider 已无该方法，mock 中仅剩内部 state helper。
 - [x] CLI 里 `emergency-stop` 和 `status` 分支曾重复；当前只保留 parseArgs 前的一段处理分支。
 - [ ] permissions resolver 里 `warnings` 空数组和 `inferSource()` 注释已经过时，实际 `_source` 没被用来推断。
-- [ ] `New Plan.md` 是明确废弃的方案文件，还在仓库里。
+- [x] `New Plan.md` 曾是明确废弃的方案文件；当前仓库根目录已无该文件。
 - [ ] MCP output schema 跟实际输出不一致：search/get/message 可能返回 warning，但 schema 没声明；public policy schema 漏字段的问题已经关闭。
 - [x] `email_accounts_list` 的 provider capabilities 曾像 read-only：Gmail/Graph 只报 `search/get/live-read`。当前公开字段已改为 `providerSupportedActions`，并覆盖 send/trash/delete/reply/replyAll/forward。
 - [x] 长文档/skill 曾说 read-only、旧 selector 规则、无 write path；当前已同步为 policy-gated named connector actions。
 - [x] TODO 文件本身曾有过时条目，例如 `REPOSITORY_DRIFT_TODO.md` 的部分已修项未关闭；当前已按本轮源码/文档复核同步关闭。
-- [ ] pending confirmation 仍有设计漂移：短 pending id、plan hash、`cc/bcc` 暴露边界、confirm-time hash/audit 已关闭，但最终 provider 执行阶段仍有 selector/accountId 混用风险。
+- [ ] pending confirmation 仍有设计漂移：短 pending id、plan hash、`cc/bcc` 暴露边界已关闭；confirm-time raw payload hash、confirm-time permission/config audit、provider capability audit 和最终 provider 执行阶段 selector/accountId 混用风险仍未闭合。
 - [ ] provider 高风险项仍有未闭环：Gmail reply/replyAll/forward 语义仍需官方/真实 provider 验证，Graph reply/replyAll/forward 的 `ccRecipients` 参数处理仍未修复，live Gmail/Microsoft Graph 写操作仍未跑过。
 
 ## 最高优先级
@@ -39,8 +39,8 @@
   - 验证：覆盖 search、get message、label/draft read、write dry-run、write success、本地权限 warning。
 
 - [x] 删除旧 `writeAllowlist` / 全局 `requiresConfirmation` 策略残留。
-  - 位置：`src/policy.mjs`、`src/core.mjs`、`src/mcp-server.mjs`、`DONE.md` 历史记录。
-  - 问题：旧问题是 public policy、默认 policy、MCP 描述和历史记录仍会让维护者看到旧字段；当前运行时 public surface 已清掉旧字段，历史记录保留但不再代表当前契约。
+  - 位置：`src/policy.mjs`、`src/core.mjs`、`src/mcp-server.mjs`、历史实验记录。
+  - 问题：旧问题是 public policy、默认 policy、MCP 描述和历史记录仍会让维护者看到旧字段；当前运行时 public surface 已清掉旧字段，退役的完成日志已删除，历史实验记录不代表当前契约。
   - 影响：调用方和维护者会以为 write allowlist 仍参与权限决策；权限模型被双轨化，容易修错位置。
   - 修复：运行时 public output、schema、tool description 已只保留 per-account permissions 语义；历史记录中保留旧字段时按历史上下文阅读。
   - 验证：源码搜索显示 `writeAllowlist` / `requiresConfirmation` 不再出现在 public policy、MCP schema 或 tool description 中。
@@ -52,19 +52,19 @@
   - 修复：普通写命令已不再传 `confirm`；保留并区分 `permissions --confirm` 和 `draft-delete --confirm`；高风险确认只走 `email_pending_action_confirm` / `confirm --id`。
   - 验证：源码搜索显示普通 send/reply/reply-all/forward/trash/delete-permanent 路径不再传 `confirm`。
 
-- [ ] 清理 legacy `alias` 兼容层。
+- [x] 清理 legacy `alias` 兼容层。
   - 位置：`test/run-tests.mjs`、历史记录，以及任何仍出现 legacy alias 语义的文档。
-  - 问题：当前运行时代码已改为只读取 `accountId`，但测试/历史记录里仍有 legacy alias 语义，容易误导后续清理。
+  - 问题：旧状态是运行时代码已改为只读取 `accountId`，但测试/历史记录里仍有 legacy alias 语义，容易误导后续清理。
   - 影响：实验期无调用方时继续保留会扩大配置契约；`accountId` 与 selector 规则的边界被旧概念污染。
-  - 修复：配置只接受 `accountId`；删除 `alias` 读取、输出、冲突错误、setup 参数兼容、相关测试和文档。
-  - 验证：含 `alias` 的配置应明确失败；所有示例和测试改用 `accountId`。
+  - 修复：当前配置只接受 `accountId` 和显式 `accountSelectorRules`；Gmail setup 回归测试验证不再写 `alias`；README、architecture、skill、中文规则只把 legacy alias 写作非 selector / 非身份字段。
+  - 验证：`rg` 当前态源码、测试、README、docs、skill 和配置样例未发现仍把 `alias` 当作有效身份或 selector 字段的用法；命中仅是 legacy removed/current-boundary 说明。
 
-- [ ] 清理 `accountNames` 未来字段残留。
+- [x] 清理 `accountNames` 未来字段残留。
   - 位置：`test/run-tests.mjs`、历史记录，以及任何仍出现 `accountNames` 语义的文档。
-  - 问题：仓库仍维护“`accountNames` 被忽略”的测试或历史描述。
+  - 问题：旧状态是仓库仍维护“`accountNames` 被忽略”的测试或历史描述。
   - 影响：没有实际语义的字段会诱导调用方配置它，也让 selector 规则设计显得不稳定。
-  - 修复：删除 `accountNames` 相关测试和文档；`normalizeAccount()` 不应通过 `...account` 把无意义字段继续带进内部对象。
-  - 验证：示例、README、skill、architecture 中只出现 `accountSelectorRules`。
+  - 修复：当前源码、测试、README、skill、architecture 和配置样例不再把 `accountNames` 写成当前字段。
+  - 验证：当前态文档和源码搜索无 `accountNames` 命中；历史实验记录仍保留历史事实。
 
 ## 代码死角和未使用代码
 
@@ -156,19 +156,19 @@
   - 修复：`cc`/`bcc` 当前也只保存在 private execution payload，并返回 hash。
   - 验证：pending plan/safeDetails 回归测试覆盖 raw cc/bcc 不外露。
 
-- [x] confirm 执行时重新校验 raw execution payload 与 hash。
+- [ ] confirm 执行时重新校验 raw execution payload 与 hash。
   - 位置：`src/core.mjs`、`src/pending-actions.mjs`。
   - 问题：旧问题是主要校验 boundContent hash，没有完整重新校验 raw execution payload 字段。
   - 影响：两层 pending 设计没有完全闭合。
-  - 修复：confirm 前已对 execution payload 的 to/cc/bcc/subject/body 字段与存储 hash 做一致性校验。
-  - 验证：confirm-time tamper detection audit 回归测试覆盖。
+  - 修复：pending plan 当前已经暴露 `toHash` / `ccHash` / `bccHash` / `subjectHash` / `bodyHash`，但 `confirmAndExecute()` 仍只重新校验 safe `boundContent._contentHash`，没有逐字段重新 hash `executionPayload`。
+  - 验证：仍需新增 confirm-time raw payload tamper 回归；现有 `confirm-time tamper detection` 只覆盖 pending id / safe bound content 侧。
 
-- [x] confirm-time gate failure audit 不完整。
+- [ ] confirm-time gate failure audit 不完整。
   - 位置：`src/core.mjs`。
   - 问题：旧问题是 confirm 阶段的 permission/config/provider-scope 等失败路径不都写 audit。
   - 影响：高风险动作的失败证据不完整。
-  - 修复：当前 permission、config、provider-scope、provider capability、dry-run、execution failure、Emergency Stop 等路径已有 audit 覆盖记录。
-  - 验证：`confirm-time scope failure audits under original action`、`confirm-time CONFIG_ERROR audits under original action`、`confirm-time tamper detection audits under original action` 等回归测试。
+  - 修复：当前 scope、secure-store-broken config-ref、pending not-found、dry-run、execution failure、Emergency Stop 等路径已有 audit 覆盖；confirm-time `PERMISSION_DENIED`、missing-permissions `CONFIG_ERROR` 和 provider capability pre-run failure 仍未覆盖。
+  - 验证：`confirm-time scope failure audits under original action` 和部分 config-ref/tamper 回归已覆盖，但仍需新增 permission denied、missing permissions 和 absent-provider-method audit 回归。
 
 - [x] 删除或明确禁止 `replyAllMessage || replyMessage` fallback。
   - 位置：`src/core.mjs`。
@@ -258,12 +258,12 @@
   - 修复：Gmail setup wizard 已存在；Microsoft Graph 仍手动；Gmail setup 默认 readonly，写动作需扩大 scope。
   - 验证：文档和 `src/gmail-setup.mjs` 输出一致。
 
-- [ ] 清理或归档 `New Plan.md`。
+- [x] 清理或归档 `New Plan.md`。
   - 位置：`New Plan.md`。
-  - 问题：该文件明确写着已废弃，但仍在仓库根目录。
+  - 问题：旧状态是该文件明确写着已废弃但仍在仓库根目录。
   - 影响：新维护者可能把废弃计划当成待做计划。
-  - 修复：删除文件，或移动到历史/实验记录并在 `EXPERIMENTS.md` 保留摘要。
-  - 验证：仓库根不再有废弃计划文件。
+  - 修复：当前仓库根目录已无 `New Plan.md`，历史上下文保留在 `EXPERIMENTS.md`。
+  - 验证：`ls -1` 未显示 `New Plan.md`。
 
 - [x] 更新 `REPOSITORY_DRIFT_TODO.md` 中已经被当前代码修掉的旧项。
   - 位置：`REPOSITORY_DRIFT_TODO.md`。
@@ -279,28 +279,28 @@
   - 修复：旧 `FIRST_RUN_ISSUES.md` 内容已合并到 `PLAN.md` 的已完成状态，旧清单随后退役删除。
   - 验证：first-run 相关闭环由 `PLAN.md`、`EXPERIMENTS.md` 和 129-test validation 记录承接。
 
-- [x] 更新 `HIGH_RISK_ACTION_TODO.md` 与当前实现状态。
+- [ ] 更新 `HIGH_RISK_ACTION_TODO.md` 与当前实现状态。
   - 位置：`HIGH_RISK_ACTION_TODO.md`、`src/core.mjs`、`src/providers/*`。
   - 问题：旧问题是该清单需要跟随代码修复实时关闭，避免变成第二份过时计划。
   - 影响：高风险动作修复范围不清。
-  - 修复：当前 `HIGH_RISK_ACTION_TODO.md` 已勾选 pending hash、cc/bcc、安全 audit、provider capability、secure-store 写入语义等已修项；保留 Gmail/Graph live validation、Graph cc、Gmail reply 语义和 account-policy-allowed actions 决策。
-  - 验证：本轮静态核对 `HIGH_RISK_ACTION_TODO.md` 与 `src/core.mjs`、`src/pending-actions.mjs`、`src/config.mjs`、provider 代码和测试引用。
+  - 修复：当前 `HIGH_RISK_ACTION_TODO.md` 已重新打开 confirm-time permission/missing-permissions audit、raw execution payload hash、provider capability audit 和 absent-provider-method test 等未闭环项；后续仍需随着代码修复再次同步。
+  - 验证：本轮静态核对 `HIGH_RISK_ACTION_TODO.md` 与 `PLAN.md`、`REPOSITORY_DRIFT_TODO.md`、`src/core.mjs`、`src/pending-actions.mjs` 和测试引用。
 
-- [x] 整理 `PLAN.md` / `DONE.md` 中历史和当前行为的边界。
-  - 位置：`PLAN.md`、`DONE.md`。
-  - 问题：`DONE.md` 是历史记录但包含旧 `accountNames`、`writeAllowlist` 等描述；`PLAN.md` 当前行为曾仍有旧 allowlist/compat 语义。
+- [x] 整理 `PLAN.md` 中历史和当前行为的边界，并退役旧完成日志。
+  - 位置：`PLAN.md`、历史完成日志。
+  - 问题：旧完成日志曾包含旧 `accountNames`、`writeAllowlist` 等描述；`PLAN.md` 当前行为曾仍有旧 allowlist/compat 语义。
   - 影响：当前目标与历史完成记录容易混读。
-  - 修复：PLAN 已按当前目标收口；DONE 顶部明确说明下方是历史记录，旧边界以 superseded note 标注。
+  - 修复：PLAN 已按当前目标收口；旧完成日志的产品完成内容已并入 PLAN，文件已删除。
   - 验证：读 PLAN 不会得到旧权限模型。
 
 ## 测试和验证债
 
-- [ ] 删除维护旧兼容行为的测试。
+- [x] 删除维护旧兼容行为的测试。
   - 位置：`test/run-tests.mjs`。
-  - 问题：测试仍覆盖 legacy alias、accountNames ignored、alias conflict 等行为。
+  - 问题：旧状态是测试仍覆盖 legacy alias、accountNames ignored、alias conflict 等行为。
   - 影响：测试会阻止删除无用兼容层。
-  - 修复：改成测试新契约：只接受 `accountId` 和 `accountSelectorRules`。
-  - 验证：删除兼容代码后测试仍通过。
+  - 修复：当前测试改为新契约：只接受 `accountId` 和 `accountSelectorRules`；剩余 legacy alias 命中是 Gmail setup 不写 alias 的回归说明。
+  - 验证：`rg` 当前测试文件未发现 `accountNames`，`alias` 只在 `parsed.accounts[0].alias === undefined` 和 “legacy alias removed” 回归中出现。
 
 - [ ] 修复 test helper 自动注入 permissions 掩盖真实配置错误的问题。
   - 位置：`test/run-tests.mjs`。
@@ -446,9 +446,9 @@
 
 ## 建议修复顺序
 
-- [ ] 第一批：删 legacy `alias`、`accountNames`，并确认相关历史测试/文档不再维护旧兼容行为；`writeAllowlist`、无效普通写 `confirm`、死 export、CLI 不可达分支已关闭。
+- [x] 第一批：legacy `alias`、`accountNames`、`writeAllowlist`、无效普通写 `confirm`、死 export、CLI 不可达分支已关闭；剩余相关命中只作为历史记录或当前边界说明阅读。
 - [ ] 第二批：统一 warning envelope 和 MCP search/get/message schema；public policy schema 和 provider capabilities 已关闭。
-- [ ] 第三批：关闭 pending confirmation 的 account identity/provider cache 混用风险，并继续处理 Gmail/Graph provider 语义；pending plan hash、cc/bcc、安全 audit、replyAll fallback、bulk audit 截断已关闭。
+- [ ] 第三批：关闭 pending confirmation 的 account identity/provider cache 混用风险、raw execution payload confirm-time hash、confirm-time permission/config audit、provider capability audit，并继续处理 Gmail/Graph provider 语义；pending plan hash 展示、cc/bcc 不外露、replyAll fallback 禁止、bulk audit 截断 metadata 已关闭。
 - [ ] 第四批：继续处理架构层 config/secure-store I/O 分离和 TODO 清单自洽；secure-store 写入语义与 first-run 隔离旧项已关闭。
 - [ ] 第五批：live Gmail / Microsoft Graph 验证。
 - [ ] 架构批次：建立 action registry + 统一 action pipeline，再让 MCP/CLI/provider/scope/schema 从 registry 派生。
