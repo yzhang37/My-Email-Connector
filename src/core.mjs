@@ -94,6 +94,7 @@ export function createConnector(options = {}) {
 
     listAccounts() {
       guard("email_accounts_list");
+      sharedAuditor().record({ action: "email_accounts_list", account: "-", purpose: "list accounts", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return {
         policy: publicPolicy(config.policy),
         accounts: listPublicAccounts(config),
@@ -102,6 +103,7 @@ export function createConnector(options = {}) {
 
     health() {
       guard("email_health_check");
+      sharedAuditor().record({ action: "email_health_check", account: "-", purpose: "health check", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return {
         configPath: config.path || null,
         policy: publicPolicy(config.policy),
@@ -458,6 +460,7 @@ export function createConnector(options = {}) {
     // ── Emergency Stop ─────────────────────────────────────────────────
 
     connectorStatus() {
+      sharedAuditor().record({ action: "email_connector_status", account: "-", purpose: "connector status", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return {
         emergencyStop: emergencyStopStatus(),
         configPath: config.path || null,
@@ -471,6 +474,7 @@ export function createConnector(options = {}) {
     },
 
     enableEmergencyStop({ reason } = {}) {
+      sharedAuditor().record({ action: "email_emergency_stop_enable", account: "-", purpose: reason || "emergency stop", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return enableEmergencyStop({ reason });
     },
 

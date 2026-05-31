@@ -158,17 +158,22 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
         assertWriteAllowed(action, policy, accountPermissions);
       } catch (e) {
         if (e.code === "CONFIRMATION_REQUIRED") { /* reads don't need confirm */ }
-        else { throw e; }
+        else {
+          auditor.record({ action, account: accountAddress, purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: toSafeError(e) });
+          throw e;
+        }
       }
 
       // Provider scope check
       if (provider && grantedScopes) {
         const scopeCheck = checkProviderScope(action, provider, grantedScopes);
         if (!scopeCheck.ok) {
-          throw new ConnectorError(scopeCheck.error.message, {
+          const err = new ConnectorError(scopeCheck.error.message, {
             code: "PROVIDER_SCOPE_MISSING",
             safeDetails: { action, requiredScope: scopeCheck.requiredScope },
           });
+          auditor.record({ action, account: accountAddress, purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: toSafeError(err) });
+          throw err;
         }
       }
 
