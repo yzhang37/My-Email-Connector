@@ -1,5 +1,5 @@
-import { ConnectorError, toSafeError } from "./errors.mjs";
-import { confirmationRequiredError } from "./error-factory.mjs";
+import { toSafeError } from "./errors.mjs";
+import { confirmationRequiredError, configError, providerScopeMissingError } from "./error-factory.mjs";
 import { assertNotEmergencyStopped as defaultAssertNotEmergencyStopped } from "./emergency-stop.mjs";
 import { sharedAuditor } from "./audit.mjs";
 import { createPendingAction } from "./pending-actions.mjs";
@@ -10,11 +10,13 @@ import {
   isDryRun,
   isReadAction,
 } from "./policy.mjs";
+import { successEnvelope, dryRunEnvelope } from "./result-envelope.mjs";
 
 // Wrap every connector write action with policy gate + audit + dry-run.
 // Read actions also pass through for audit but skip allowlist/confirmation.
-export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, provider, grantedScopes, pendingParams = {}, assertNotEmergencyStopped = defaultAssertNotEmergencyStopped }) {
-  const auditor = sharedAuditor();
+// The auditor is injectable; defaults to shared for backwards compat.
+export function actionWrapper({ action, accountAddress, accountId, purpose, policy, accountPermissions, provider, grantedScopes, pendingParams = {}, assertNotEmergencyStopped = defaultAssertNotEmergencyStopped, auditor: injectedAuditor }) {
+  const auditor = injectedAuditor || sharedAuditor();
 
   const warnings = buildPermissionWarnings(accountPermissions);
 
@@ -90,13 +92,10 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
           confirmed: true,
           outcome: "dry-run-skipped",
         });
-        return {
-          ok: true,
-          dryRun: true,
-          auditId: trailIndex(),
-          result: { dryRun: true, action, targetIds },
-          warnings: warnings.length ? warnings : undefined,
-        };
+        return dryRunEnvelope(
+          { dryRun: true, action, targetIds },
+          { auditId: auditor.list().length - 1, warnings },
+        );
       }
 
       // Execute
@@ -105,10 +104,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
         if (provider && grantedScopes) {
           const scopeCheck = checkProviderScope(action, provider, grantedScopes);
           if (!scopeCheck.ok) {
-            throw new ConnectorError(scopeCheck.error.message, {
-              code: "PROVIDER_SCOPE_MISSING",
-              safeDetails: { action, requiredScope: scopeCheck.requiredScope },
-            });
+            throw providerScopeMissingError(action, scopeCheck.requiredScope);
           }
         }
 
@@ -122,7 +118,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
           confirmed: true,
           outcome: "success",
         });
-        return { ok: true, result, warnings: warnings.length ? warnings : undefined };
+        return successEnvelope(result, { auditId: auditor.list().length - 1, warnings });
       } catch (error) {
         const safe = toSafeError(error);
         auditor.record({
@@ -166,9 +162,9 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
       } catch (e) {
         if (e.code === "CONFIRMATION_REQUIRED") {
           // Read actions cannot require confirmation — treat as config error.
-          throw new ConnectorError(
+          throw configError(
             `Read action "${action}" is configured as confirmationRequired. Read actions cannot require two-phase confirmation.`,
-            { code: "CONFIG_ERROR", safeDetails: { action } },
+            { action },
           );
         }
         else {
@@ -181,10 +177,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
       if (provider && grantedScopes) {
         const scopeCheck = checkProviderScope(action, provider, grantedScopes);
         if (!scopeCheck.ok) {
-          const err = new ConnectorError(scopeCheck.error.message, {
-            code: "PROVIDER_SCOPE_MISSING",
-            safeDetails: { action, requiredScope: scopeCheck.requiredScope },
-          });
+          const err = providerScopeMissingError(action, scopeCheck.requiredScope);
           auditor.record({ action, account: accountAddress, purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: toSafeError(err) });
           throw err;
         }
@@ -229,8 +222,4 @@ function normalizeIds(ids) {
     return ids.map(String);
   }
   return [String(ids)];
-}
-
-function trailIndex() {
-  return sharedAuditor().list().length - 1;
 }

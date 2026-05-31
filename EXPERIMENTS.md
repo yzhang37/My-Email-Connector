@@ -2333,3 +2333,13 @@ Result:
 观察路径和工具副作用：本轮是 Markdown 静态读取和编辑；使用 `sed`、`tail`、`git status`、`git show HEAD:RESOURCE_WARNING.md`、`git diff`、`wc`、`rg` 观察文档状态。一次 `rg` 模式中的反引号被 shell 当作命令执行，随后用单引号重跑同一只读核对；没有状态副作用。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。覆盖复核未发现 `RESOURCE_WARNING.md` 前内容遗漏：旧 warning/Graph cc/live validation/schema/export 项和旧架构债都已落入压缩后 `PLAN.md` 的 Closed State、DEFER、OPEN、ARCH 或 CLOSED / MERGED 条目。
+
+## 2026-05-31 - 安全边界离线验证复跑
+
+背景：用户追问三层防护、权限、pending confirm、audit、provider capability 是否真的有 unit tests 压住，并要求现在测试一次。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、`package.json` 和初始 `git status --short`；运行 `npm run validate`；验证后再次运行 `git status --short` 检查测试是否留下工作树改动。
+
+观察路径和工具副作用：`npm run validate` 展开为 `npm run check`，再执行 `node ./bin/email-connector.mjs --help >/dev/null && node test/run-tests.mjs`；该验证 harness 是离线测试，覆盖 CLI help、mock provider、stub provider、memory/fake secure-store 和 `EMAIL_CONNECTOR_TEST=1` 测试路径；没有运行 live Gmail、Microsoft Graph、OAuth、真实 provider 或真实 mailbox 操作，没有读取或写入真实 Keychain。测试结束后工作树仍干净。
+
+结果：`npm run validate` 通过，146 个测试全部 passed；输出覆盖权限 gate、pending confirmation、audit、provider capability/scope、Emergency Stop、warning schema、Gmail setup 和相关 regression tests。

@@ -137,6 +137,7 @@ export function createConnector(options = {}) {
       grantedScopes: account.oauth?.scope ? account.oauth.scope.split(/\s+/) : undefined,
       pendingParams,
       assertNotEmergencyStopped: emergencyStop.assertNotEmergencyStopped,
+      auditor,
     });
   }
 
