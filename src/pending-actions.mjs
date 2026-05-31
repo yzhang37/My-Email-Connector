@@ -99,15 +99,6 @@ export function confirmPendingAction(pendingActionId) {
   };
 }
 
-/**
- * Check if a pending action is still valid (not expired).
- */
-export function isPendingActionValid(pendingActionId) {
-  cleanExpired();
-  const entry = pending.get(pendingActionId);
-  return entry !== undefined;
-}
-
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function generateId({ accountId, action, targetIds, createdAt }) {

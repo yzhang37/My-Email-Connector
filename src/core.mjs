@@ -782,16 +782,6 @@ function accountHealth(account) {
   };
 }
 
-export function safeResult(fn) {
-  return async (input) => {
-    try {
-      return { ok: true, data: await fn(input) };
-    } catch (error) {
-      return { ok: false, error: toSafeError(error) };
-    }
-  };
-}
-
 // ── Pending action execution helper ───────────────────────────────────
 
 async function executeAction(action, account, targetIds, provider, payload = {}, config) {

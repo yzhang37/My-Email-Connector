@@ -66,29 +66,8 @@ export async function runCli(argv) {
     return;
   }
 
-  // Emergency Stop — handle subcommands before parseArgs rejects positional args
-  if (command === "emergency-stop") {
-    const sub = rest[0];
-    const reasonIdx = rest.indexOf("--reason");
-    const reason = reasonIdx >= 0 ? rest[reasonIdx + 1] : undefined;
-    const configIdx = rest.indexOf("--config");
-    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
-    const connector = createConnector({ configPath });
-    if (sub === "enable") {
-      printJson(connector.enableEmergencyStop({ reason, enabledBy: "cli" }));
-    } else if (sub === "disable") {
-      printJson(connector.disableEmergencyStop());
-    } else {
-      printJson(connector.connectorStatus());
-    }
-    return;
-  }
-
-  if (command === "status") {
-    const connector = createConnector({ configPath: options.config });
-    printJson(connector.connectorStatus());
-    return;
-  }
+  // Emergency Stop — handled above before parseArgs
+  // status — handled above before parseArgs
 
   const connector = createConnector({ configPath: options.config });
 
