@@ -21,6 +21,20 @@ Completed 15 rounds of architectural refactoring across 6 areas:
 
 All 146 tests passed after every round. No tests were modified.
 
+R16-R30 extended this further:
+- R16: result-envelope.mjs actually adopted in actionWrapper write path (was defined but unused)
+- R17: pending-actions.mjs supports createPendingStore() for per-connector isolation
+- R18: Per-step audit added to composite actions
+- R19: normalizeConfig accepts injected readSecureStore
+- R20-R22: error-factory.mjs adopted across policy.mjs and core.mjs (configError, providerScopeMissingError, permissionDeniedError)
+- R23: emergency-stop documentation
+- R24: Removed unused fs/os imports from config.mjs
+- R25: Per-target audit for bulk trash/deletePermanently
+- R26: io.mjs now provides readJsonFile/resolveConfigPath fully
+- R27: Audit overlap clarification for bulk operations
+- R28: PLAN.md updated with R16-R30 progress
+- R29-R30: Final documentation
+
 ## Entry Template
 
 ```text
