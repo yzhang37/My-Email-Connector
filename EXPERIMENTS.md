@@ -327,3 +327,33 @@ Result:
 
 - Documentation now treats secure-store permissions management as partially
   implemented, not missing, and only lists the unfinished closure work.
+
+## 2026-05-30 - Emergency Stop Terminology Cleanup
+
+Context:
+
+- User decided to remove the old `HARD_FORBIDDEN` terminology because the
+  intended product semantics are Emergency Stop plus non-exposed product
+  capabilities, not a second configurable hard-forbidden permissions layer.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and
+  `Per-Account Permissions Plan.md`.
+- Updated `PLAN.md` and `Per-Account Permissions Plan.md` documentation only.
+- Removed stale `HARD_FORBIDDEN` wording and changed send/trash examples to
+  exposed connector actions such as `label.create`, `message.archive`, and
+  `draft.delete`.
+
+Observation path and harness side effects:
+
+- Documentation-only edit based on source and active-plan inspection.
+- No live provider calls, OAuth access, Keychain reads, or Keychain writes were
+  performed.
+
+Result:
+
+- Active docs now say Emergency Stop is the only independent stop-gate
+  semantic. Send/delete/trash/reply/forward/raw request actions are outside the
+  product capability surface and cannot be enabled through global or account
+  permissions.

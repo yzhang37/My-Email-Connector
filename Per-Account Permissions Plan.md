@@ -13,7 +13,7 @@
 | 5 | Provider scope check | 部分完成 | 配置态 preflight；非实授 token scope 验证 |
 | 6 | Admin CLI: show/evaluate/set/unset | 部分完成 | local/secure 写入主体有了；错误处理和 secure-store 测试待补 |
 | 7 | promote-to-secure-store | 部分完成 | 命令主体有了；错误处理和测试待补 |
-| 8 | 新 MCP tools (send/trash 等) | 待定 | 需 provider 实现 |
+| 8 | 新 MCP tools (label/folder、邮件状态整理、草稿等) | 待定 | 需 provider 实现 |
 
 ## 核心模型
 
@@ -23,7 +23,14 @@
 deny > confirm > allow > unset
 ```
 
-没有 `HARD_FORBIDDEN` 特殊层。
+权限模型只处理已经进入 connector 产品能力面的 action。Emergency Stop 是唯一的
+独立总闸语义：它可以阻断所有 mailbox command，但不参与 `allow/confirm/deny`
+计算。
+
+`send/delete/trash/reply/forward/raw request` 不属于 per-account permissions
+模型。它们不暴露为 MCP tool、CLI command、provider 方法，也不能通过 global 或
+account permissions 放开。runtime 对这些 action id 的拒绝只是防御性兜底，不是
+一个可配置的权限层。
 
 **Global 是默认模板，不是父皇。** 账号可以选择继承，也可以选择不继承。不继承时
 global 的 allow/confirm/deny 全部不参与该账号的权限计算。
@@ -46,7 +53,7 @@ global 的 allow/confirm/deny 全部不参与该账号的权限计算。
 {
   "allowedActions": ["message.search", "message.get"],
   "confirmationRequired": ["draft.delete"],
-  "deniedActions": ["message.send"]
+  "deniedActions": ["message.archive"]
 }
 
 // 每账号
@@ -55,7 +62,7 @@ global 的 allow/confirm/deny 全部不参与该账号的权限计算。
     "accountId": "gmail_dev",
     "permissions": {
       "inheritGlobal": true,
-      "allowedActions": ["message.send"],
+      "allowedActions": ["label.create"],
       "confirmationRequired": [],
       "deniedActions": []
     }
@@ -109,20 +116,25 @@ if effective == unset:
 
 | global | account | inheritGlobal | effective |
 |---|---|---|---|
-| deny send | allow send | true | **deny** |
-| deny send | allow send | false | **allow** ← 账号不继承，global deny 不参与 |
-| allow send | deny send | true | **deny** |
-| confirm send | allow send | true | **confirm** |
-| allow send | unset | true | **allow** |
-| allow send | unset | false | **deny** ← global allow 不继承 |
-| unset | allow send | true/false | **allow** |
+| deny archive | allow archive | true | **deny** |
+| deny archive | allow archive | false | **allow** ← 账号不继承，global deny 不参与 |
+| allow archive | deny archive | true | **deny** |
+| confirm archive | allow archive | true | **confirm** |
+| allow archive | unset | true | **allow** |
+| allow archive | unset | false | **deny** ← global allow 不继承 |
+| unset | allow archive | true/false | **allow** |
 
-### 7. `raw.request` 和永久禁止动作
+### 7. 未暴露动作不是权限规则
 
-**`raw.request` 不暴露为 connector command。** 不放在 global deny 里。
+**`raw.request` 不暴露为 connector command。** 不放在 global deny 里，也不放在
+account permissions 里。
 
-如果将来有永远不能放开的动作，单独加 `systemDeniedActions`，
-不要塞进 global permissions——因为 `inheritGlobal: false` 可以绕过。
+`message.send`、`message.delete`、`message.trash`、reply/forward 和 raw provider
+request 目前都属于未暴露产品能力：没有 MCP tool，没有 CLI command，没有 provider
+执行方法。权限配置只能管理已暴露的 connector action，不能把这些动作“放开”。
+
+如果调用路径误传这些 action id，runtime 应该直接拒绝。这是防御性兜底，不引入
+新的权限模型术语。
 
 ## 权限存储
 
@@ -170,8 +182,8 @@ command
   "ok": false,
   "errorCode": "PROVIDER_SCOPE_MISSING",
   "accountId": "gmail_dev",
-  "action": "message.send",
-  "message": "This account allows message.send, but the OAuth token does not include the required provider scope."
+  "action": "label.create",
+  "message": "This account allows label.create, but the OAuth token does not include the required provider scope."
 }
 ```
 
@@ -293,15 +305,15 @@ inheritGlobal: false = 子文件夹关闭继承
 ```
 # 账号显式 deny
 decisionSources: ["account"]
-message: "This account explicitly denies message.send."
+message: "This account explicitly denies message.archive."
 
 # global 和 account 都 deny（双来源）
 decisionSources: ["global", "account"]
-message: "Both global and account permissions deny message.send."
+message: "Both global and account permissions deny message.archive."
 
 # 继承 global 但 global 没配
 decisionSources: ["defaultUnset"]
-message: "This account inherits global permissions, but message.send is not configured. Unset actions are denied by default."
+message: "This account inherits global permissions, but message.archive is not configured. Unset actions are denied by default."
 ```
 
 ### CONFIRMATION_REQUIRED
@@ -432,7 +444,7 @@ email_connector_status                 ← 只读状态
 ```
 email-connector permissions show --accountId <id>
 email-connector permissions show --global
-email-connector permissions evaluate --accountId <id> [--action message.send]
+email-connector permissions evaluate --accountId <id> [--action message.archive]
 email-connector permissions evaluate --all
 email-connector permissions set --accountId <id> --allow ... --confirm ... --deny ...    ← 加入列表
 email-connector permissions unset --accountId <id> --allow ... --confirm ... --deny ...  ← 从列表移除
@@ -492,7 +504,7 @@ Manager，生成唯一 service 名（如 `email-connector.permissions.account.<a
 
 ## 不做
 
-- 不做 HARD_FORBIDDEN 特殊层
+- 不把 send/delete/trash/reply/forward/raw request 建模成 permissions 里可配置的规则
 - global deny 不强制压倒关闭继承的账号
 - 不暴露 permissions write 为 MCP tool
 - 不做隐式继承；只有显式写入 `inheritGlobal: true` 才继承 global
@@ -501,18 +513,11 @@ Manager，生成唯一 service 名（如 `email-connector.permissions.account.<a
 - permissionsRef 失败不 fallback 到 inline
 - Emergency Stop 损坏不自动修复
 
-### `delete` 拆分
-
-- `message.trash` — 移到垃圾箱
-- `message.deletePermanent` — 永久删除
-
-第一版只实现 `message.trash`。
-
 ### 动作命名规范
 
-所有 action 使用 canonical ID 格式：`域.动词`，如 `message.send`、`draft.delete`。
-CLI 可接受短别名（如 `send`），但内部必须规范化。
+所有 action 使用 canonical ID 格式：`域.动词`，如 `label.create`、`draft.delete`。
+CLI 可接受短别名（如 `archive`），但内部必须规范化。
 
 ## 待决定
 
-1. `email_send` / `email_trash` 等 MCP tool 和 provider 实现时机。
+1. label/folder、邮件状态整理、草稿等新 MCP tool 和 provider 实现时机。

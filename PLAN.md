@@ -34,9 +34,9 @@ Hard principles:
   policy disables that rule.
 - Cross-account search remains fail-closed unless local policy explicitly
   allows it.
-- Forbidden actions (send, delete, trash, forward, reply, replyAll, raw
-  requests) are permanently blocked at every exposed layer: MCP manifest, CLI,
-  provider adapter, and runtime policy.
+- Non-exposed high-risk actions (send, delete, trash, forward, reply, replyAll,
+  raw requests) are permanently blocked at every exposed layer: MCP manifest,
+  CLI, provider adapter, and runtime policy.
 - Write actions require explicit inclusion in `writeAllowlist`.
 - Provider OAuth scopes must be least-privilege where possible. Gmail setup
   reads `gmail.readonly`; operators who enable write actions must broaden
@@ -110,9 +110,9 @@ Hard principles:
   details. They are TTL-bound and single-use, and must be deleted after confirm
   success, confirm failure, expiry, cancellation, or process exit. Hashes
   provide integrity binding, not confidentiality.
-- Forbidden actions (send, delete, trash, forward, reply, replyAll, raw
-  requests) do not exist as MCP tools, CLI commands, provider operations, or
-  raw passthrough escape hatches.
+- Non-exposed high-risk actions (send, delete, trash, forward, reply, replyAll,
+  raw requests) do not exist as MCP tools, CLI commands, provider operations,
+  or raw passthrough escape hatches.
 - Every action (read or write) is recorded in the audit trail with timestamp,
   action, account, purpose, target ids, and outcome. Audit records never
   contain secrets or full message bodies.
@@ -124,7 +124,7 @@ Hard principles:
 | Account | list configured account IDs, health check, hide secrets | Implemented |
 | Search | per-account search, purpose required, cross-account fail-closed | Implemented |
 | Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
-| High-risk protection | forbid send/delete/trash/raw, allowlist writes, audit log | Implemented |
+| High-risk protection | block non-exposed send/delete/trash/raw, allowlist writes, audit log | Implemented |
 | Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented |
 | Labels / folders | list, create, move messages, remove from inbox without delete | Implemented |
 | Message organization | mark read/unread, star/unstar, archive, move to review/deletion-candidate | Implemented |
@@ -146,11 +146,14 @@ Hard principles:
 - `src/sequence-matcher.mjs` defines the matcher strategy interface. Default
   runtime matching uses KMP, but the connector can inject another strategy such
   as the included naive sequence matcher.
-- Action registry: `src/policy.mjs` defines `ACTIONS` (all named actions) and
-  `FORBIDDEN_ACTIONS` (permanently blocked). Write actions must appear in
-  `writeAllowlist` to execute.
+- Action registry: `src/policy.mjs` defines `ACTIONS` for named connector
+  capabilities. Send/delete/trash/reply/forward/raw request actions are outside
+  the product capability surface: they are not exposed as tools or provider
+  methods, and runtime keeps a defensive block list for those action ids.
+  Write actions must appear in `writeAllowlist` to execute.
 - Action dispatch: `src/actions.mjs` wraps every action with policy gate
-  (allowlist, forbidden, dryRun, confirmation) and audit recording.
+  (allowlist, non-exposed action block, dryRun, confirmation) and audit
+  recording.
 - Pending action design follows the same minimum-plaintext-exposure principle
   used by local secret-handling systems: plaintext may exist only when required
   for execution, for the shortest practical lifetime, and outside observable
