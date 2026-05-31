@@ -23,6 +23,33 @@ function test(name, fn) {
   tests.push({ name, fn });
 }
 
+const DEFAULT_TEST_READ_ACTIONS = [
+  "message.search",
+  "message.get",
+  "labels.list",
+  "draft.list",
+  "draft.get",
+];
+
+function defaultTestReadPermissions() {
+  return {
+    inheritGlobal: true,
+    allowedActions: [...DEFAULT_TEST_READ_ACTIONS],
+    confirmationRequired: [],
+    deniedActions: [],
+  };
+}
+
+function withDefaultTestReadPermissions(account) {
+  if (account.permissions || account.permissionsRef) {
+    return account;
+  }
+  return {
+    ...account,
+    permissions: defaultTestReadPermissions(),
+  };
+}
+
 function mockConnector(policy = {}) {
   // Use memory permissionsRef to avoid Keychain side effects in tests.
   const safePolicy = { permissionsRef: { type: "memory" }, ...policy };
@@ -53,15 +80,14 @@ function mockConnector(policy = {}) {
 }
 
 function connectorWithAccounts(accounts, policy = {}) {
-  // Ensure every account has permissions (mandatory model)
-  accounts = accounts.map((a) => a.permissions || a.permissionsRef ? a : {
-    ...a,
-    permissions: { inheritGlobal: true, allowedActions: ["message.search", "message.get", "labels.list", "draft.list", "draft.get"], confirmationRequired: [], deniedActions: [] },
-  });
   // Use memory permissionsRef to avoid Keychain side effects in tests.
   const safePolicy = { permissionsRef: { type: "memory" }, requirePurpose: false, ...policy };
   const config = normalizeConfig({ version: 1, policy: safePolicy, accounts }, root);
   return createConnector({ config });
+}
+
+function connectorWithDefaultReadPermissions(accounts, policy = {}) {
+  return connectorWithAccounts(accounts.map(withDefaultTestReadPermissions), policy);
 }
 
 function writeAllowedConnector(policyOverrides = {}) {
@@ -114,6 +140,28 @@ test("normalizes a mock account config", () => {
   assert.equal(config.policy.maxResultsLimit, 25);
 });
 
+test("connectorWithAccounts preserves missing permissions in tests", async () => {
+  const connector = connectorWithAccounts([
+    {
+      accountId: "missing_permissions",
+      provider: "mock",
+      address: "missing-permissions@example.com",
+      accountSelectorRules: ["missing permissions"],
+      mockFile: "fixtures/mock-mailbox.json",
+    },
+  ]);
+
+  assert.equal(connector.config.accounts[0].permissions, null);
+  await assert.rejects(
+    () => connector.search({
+      account: "missing permissions",
+      query: "contract",
+      purpose: "Verify test helper does not inject account permissions.",
+    }),
+    (e) => e.code === "CONFIG_ERROR" && /no permissions configured/i.test(e.message),
+  );
+});
+
 test("normalizes configured account selector rules", () => {
   const config = normalizeConfig({
     version: 1,
@@ -149,7 +197,7 @@ test("accountId must be 2-63 valid chars", () => {
 });
 
 test("accountId does not participate in selector matching", async () => {
-  const connector = connectorWithAccounts([
+  const connector = connectorWithDefaultReadPermissions([
     {
       accountId: "legacy_only",
       provider: "mock",
@@ -241,7 +289,7 @@ test("searches a mock mailbox by configured account selector rule", async () => 
 });
 
 test("search rejects mailbox email address unless listed in account selector rules", async () => {
-  const connector = connectorWithAccounts([
+  const connector = connectorWithDefaultReadPermissions([
     {
       accountId: "email_not_rule",
       provider: "mock",
@@ -259,7 +307,7 @@ test("search rejects mailbox email address unless listed in account selector rul
 });
 
 test("search accepts configured account selector rules and sentence selectors", async () => {
-  const connector = connectorWithAccounts([
+  const connector = connectorWithDefaultReadPermissions([
     {
       accountId: "gmail_bu",
       provider: "mock",
@@ -332,7 +380,7 @@ test("[samples] tokenizer examples from 中文规则.md", () => {
 });
 
 test("[samples] meeboss rule matching behavior", async () => {
-  const shortRuleConnector = connectorWithAccounts([
+  const shortRuleConnector = connectorWithDefaultReadPermissions([
     {
       accountId: "meeboss_short",
       provider: "mock",
@@ -350,7 +398,7 @@ test("[samples] meeboss rule matching behavior", async () => {
   });
   assert.equal(shortMatch.results[0].account, "meeboss_short");
 
-  const longRuleConnector = connectorWithAccounts([
+  const longRuleConnector = connectorWithDefaultReadPermissions([
     {
       accountId: "meeboss_internal_only",
       provider: "mock",
@@ -374,7 +422,7 @@ test("[samples] meeboss rule matching behavior", async () => {
   });
   assert.equal(longMatch.results[0].account, "meeboss_internal_only");
 
-  const ambiguousAcrossAccounts = connectorWithAccounts([
+  const ambiguousAcrossAccounts = connectorWithDefaultReadPermissions([
     {
       accountId: "meeboss_generic",
       provider: "mock",
@@ -401,7 +449,7 @@ test("[samples] meeboss rule matching behavior", async () => {
 });
 
 test("[samples] fail closed is by distinct account, not rule count", async () => {
-  const sameAccountMultiRule = connectorWithAccounts([
+  const sameAccountMultiRule = connectorWithDefaultReadPermissions([
     {
       accountId: "bu",
       provider: "mock",
@@ -421,7 +469,7 @@ test("[samples] fail closed is by distinct account, not rule count", async () =>
 });
 
 test("account selectors match punctuation-split domains and keep space phrase distinct", async () => {
-  const connector = connectorWithAccounts([
+  const connector = connectorWithDefaultReadPermissions([
     {
       accountId: "gmail_bluorion_com",
       provider: "mock",
@@ -508,7 +556,7 @@ test("gets one mock message body and redacts obvious secrets", async () => {
 });
 
 test("get uses configured selector rules, not display name", async () => {
-  const connector = connectorWithAccounts([
+  const connector = connectorWithDefaultReadPermissions([
     {
       accountId: "gmail_bu",
       provider: "mock",
@@ -535,7 +583,7 @@ test("get uses configured selector rules, not display name", async () => {
 });
 
 test("duplicate exact account selectors fail closed", async () => {
-  const connector = connectorWithAccounts([
+  const connector = connectorWithDefaultReadPermissions([
     {
       accountId: "gmail_bu",
       provider: "mock",

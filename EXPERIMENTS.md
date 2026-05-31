@@ -2216,3 +2216,13 @@ Result:
 观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "replyAll absent provider method does not fall back"`，随后运行 `git diff --check` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`，并在测试前归一化 Emergency Stop 测试状态。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：定向 no-fallback 单测通过；`git diff --check` 通过；`npm run validate` 通过 142 个离线测试。
+
+## 2026-05-31 - Repository drift：test helper 不再自动补 permissions
+
+背景：用户要求修复 `REPOSITORY_DRIFT_TODO.md` 中“测试 helper 会给缺少 permissions 的账号自动注入权限，从而掩盖真实配置失败”的测试债，并要求用单测压住、全量验证、勾选修复、只提交本修复 hunk、朗读结果。
+
+动作：修改 `test/run-tests.mjs`：`connectorWithAccounts()` 不再自动给缺少 `permissions` / `permissionsRef` 的账号补默认权限；新增显式 `connectorWithDefaultReadPermissions()` 供 selector/search/get 类测试声明自己需要默认读权限；新增 `connectorWithAccounts preserves missing permissions in tests` 单测，确认缺 permissions 的测试账号会保持 `permissions: null` 并按真实运行时返回 `CONFIG_ERROR`。同步更新 `REPOSITORY_DRIFT_TODO.md` 和 `PLAN.md` 的完成状态与验证数量。
+
+观察路径和工具副作用：先运行 `node test/run-tests.mjs --grep "connectorWithAccounts preserves missing permissions"`，随后运行 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：定向单测通过；`npm run validate` 通过 143 个离线测试。
