@@ -247,7 +247,7 @@ function labelToolDescriptors() {
     {
       name: "email_label_create",
       title: "Create a label or folder",
-      description: "Create a new label (Gmail) or folder (Outlook/Graph). Requires writeAllowlist policy.",
+      description: "Create a new label (Gmail) or folder (Outlook/Graph).",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -266,7 +266,7 @@ function labelToolDescriptors() {
     {
       name: "email_message_move",
       title: "Move message to a label or folder",
-      description: "Apply a label (Gmail) or move to a folder (Outlook/Graph). Requires writeAllowlist policy.",
+      description: "Apply a label (Gmail) or move to a folder (Outlook/Graph).",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -286,7 +286,7 @@ function labelToolDescriptors() {
     {
       name: "email_message_remove_inbox",
       title: "Remove message from inbox",
-      description: "Remove the inbox label (Gmail) or move to Archive folder (Outlook/Graph). Requires writeAllowlist policy.",
+      description: "Remove the inbox label (Gmail) or move to Archive folder (Outlook/Graph).",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -319,7 +319,7 @@ function orgToolDescriptors() {
   return orgTools.map((t) => ({
     name: t.name,
     title: t.title,
-    description: `${t.desc} Requires writeAllowlist policy.`,
+    description: `${t.desc}`,
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -342,7 +342,7 @@ function draftToolDescriptors() {
     {
       name: "email_draft_create",
       title: "Create a draft",
-      description: "Create a new draft message. Requires writeAllowlist policy.",
+      description: "Create a new draft message.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -401,7 +401,7 @@ function draftToolDescriptors() {
     {
       name: "email_draft_replace",
       title: "Replace draft content",
-      description: "Replace the content of an existing draft. Requires writeAllowlist policy.",
+      description: "Replace the content of an existing draft.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -423,7 +423,7 @@ function draftToolDescriptors() {
     {
       name: "email_draft_delete",
       title: "Delete a draft",
-      description: "Delete a draft. Requires writeAllowlist policy and explicit confirm=true.",
+      description: "Delete a draft. Requires explicit confirm=true.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -641,8 +641,6 @@ function policySchema() {
       snippetCharLimit: { type: "integer" },
       allowAllAccountsSearch: { type: "boolean" },
       requirePurpose: { type: "boolean" },
-      writeAllowlist: { type: "array", items: { type: "string" } },
-      requiresConfirmation: { type: "boolean" },
       dryRun: { type: "boolean" },
     },
     required: [

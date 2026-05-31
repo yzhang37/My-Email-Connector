@@ -60,9 +60,6 @@ export const DEFAULT_POLICY = Object.freeze({
   allowAllAccountsSearch: false,
   requirePurpose: true,
 
-  // Write safety (legacy — being replaced by per-account permissions)
-  writeAllowlist: [],
-  requiresConfirmation: false,
   dryRun: false,
 
   // Global permissions template
@@ -243,13 +240,6 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
 
 export function isReadAction(action) {
   return [ACTIONS.LABELS_LIST, ACTIONS.DRAFT_LIST, ACTIONS.DRAFT_GET].includes(action);
-}
-
-export function requiresConfirmation(action, policy) {
-  if (isReadAction(action)) {
-    return false;
-  }
-  return policy.requiresConfirmation === true;
 }
 
 export function isDryRun(policy) {

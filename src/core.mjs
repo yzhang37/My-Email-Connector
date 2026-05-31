@@ -784,8 +784,6 @@ function publicPolicy(policy) {
     snippetCharLimit: policy.snippetCharLimit,
     allowAllAccountsSearch: policy.allowAllAccountsSearch,
     requirePurpose: policy.requirePurpose,
-    writeAllowlist: policy.writeAllowlist || [],
-    requiresConfirmation: policy.requiresConfirmation || false,
     dryRun: policy.dryRun || false,
     reviewLabel: policy.reviewLabel || "Review",
     deletionCandidateLabel: policy.deletionCandidateLabel || "Deletion Candidate",
