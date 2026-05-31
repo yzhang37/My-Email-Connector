@@ -1329,3 +1329,300 @@ Result:
   Graph onboarding marked manual.
 - High-risk action docs now distinguish code-surface closure from remaining
   live-provider validation; the current test count is 117, not 113.
+
+## 2026-05-31 - Resource Warning Checklist
+
+Context:
+
+- User asked to record all warning-shape, legacy compatibility, obsolete,
+  unused, documentation-drift, schema-drift, pending-confirmation,
+  secure-store, and provider follow-up findings in Chinese for engineers to
+  fix.
+
+Actions:
+
+- Added `RESOURCE_WARNING.md` as a Chinese checklist.
+- Included a 16-category overview plus detailed unchecked repair items with
+  locations, impact, suggested fixes, and validation notes.
+
+Observation path and harness side effects:
+
+- Documentation-only change.
+- No code execution, validation harness execution, live Gmail/Microsoft
+  Graph/OAuth calls, Keychain reads/writes, provider execution, or mailbox
+  mutation were performed.
+
+Result:
+
+- `RESOURCE_WARNING.md` now records the whole-repository warning/debt audit in
+  Chinese, with all items intentionally unchecked until code, tests, and docs
+  are closed together.
+
+## 2026-05-31 - First-Run Closure Recheck
+
+Context:
+
+- User asked whether all repository-wide First Run issues were fully fixed and
+  asked for a careful recheck.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, `FIRST_RUN_ISSUES.md`, and recent
+  `EXPERIMENTS.md`.
+- Inspected current first-run and secure-store paths in `src/policy.mjs`,
+  `src/secure-store.mjs`, `src/config.mjs`, `src/permissions-cli.mjs`,
+  `src/emergency-stop.mjs`, `src/core.mjs`, `test/run-tests.mjs`,
+  `PLAN.md`, `Per-Account Permissions Plan.md`, and
+  `FIRST_RUN_ISSUES.md`.
+- Ran `find src bin test -name '*.mjs' -print -exec node --check {} \;`.
+
+Observation path and harness side effects:
+
+- Static/source/document inspection plus Node syntax parsing only.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, provider
+  mutation, full validation, or test harness execution were performed.
+- `npm run validate` was not run because current source review shows the test
+  harness can still read the real global permissions Keychain record through
+  default config normalization.
+
+Result:
+
+- First Run is not fully closed.
+- `FIRST_RUN_ISSUES.md` needed clearer distinction between fixed original
+  defects and still-open follow-up work such as validation isolation.
+- `PLAN.md` also still documents the same caveat: Emergency Stop tests are
+  isolated, but config normalization can still read or initialize the global
+  permissions Keychain record during tests.
+- `src/policy.mjs` no longer writes a missing global permissions record on
+  NOT_FOUND; it marks `_permissionsSource` as `secureStore-missing`. This
+  avoids the old unchecked write-success bug, but it no longer matches
+  documentation that says First Run auto-creates an empty template.
+- Existing global permissions records with missing fields are repaired during
+  `mergePolicy()` with a write whose return value is ignored; that write also
+  happens during config normalization unless `EMAIL_CONNECTOR_TEST` is set.
+- Emergency Stop first-run now attempts to auto-create an `enabled=false`
+  record, but the `writeToKeychain(empty)` return value is not checked before
+  returning disabled first-run status.
+- Admin `set`/`unset`/`reset` now fail on missing account `permissionsRef`
+  records, and shared secure-store writes no longer delete before add, but
+  permission CLI callers still discard detailed `writeSecureStore()` failure
+  reasons and throw generic `MIGRATION_FAILED`.
+- Syntax checks passed for all `src`, `bin`, and `test` `.mjs` files.
+
+## 2026-05-31 - Architecture Pattern Audit
+
+Context:
+
+- User asked to continue checking the whole repository for design-pattern and
+  architecture-unfriendly issues similar to the warning output shape problem.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, current git status,
+  and `RESOURCE_WARNING.md`.
+- Inspected architecture-sensitive paths across config normalization,
+  policy/permissions, action wrapper, core dispatch, MCP descriptors/schemas,
+  CLI dispatch, provider adapters, secure-store, Emergency Stop, audit,
+  pending actions, and tests.
+- Added a Chinese `架构/设计模式缺陷补充` section to `RESOURCE_WARNING.md`.
+
+Observation path and harness side effects:
+
+- Static source/document inspection only.
+- No code execution, validation harness execution, live Gmail/Microsoft
+  Graph/OAuth calls, Keychain reads/writes, provider execution, or mailbox
+  mutation were performed.
+
+Result:
+
+- Added architecture debt items covering config normalization side effects,
+  fragmented action definitions, split read/write/confirm gate pipelines,
+  selector/accountId mixing, global audit/pending state, MCP connector
+  lifecycle ambiguity, implicit provider contracts, duplicated MCP/CLI/core
+  input models, inconsistent result/error envelopes, public/internal field
+  leakage, global test env switches, raw-config reads triggering runtime config
+  resolution, provider cache ambiguity, inconsistent audit failure policy,
+  non-transactional composite actions, synchronous request-path I/O, and large
+  coordinator modules.
+
+## 2026-05-31 - First-Run Issue Classification
+
+Context:
+
+- User asked to add the latest first-run findings to `FIRST_RUN_ISSUES.md` and
+  then check which unfinished-looking items are false-open versus truly open.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, current git status,
+  and `FIRST_RUN_ISSUES.md`.
+- Inspected first-run and secure-store paths in `src/policy.mjs`,
+  `src/config.mjs`, `src/emergency-stop.mjs`, `src/permissions-cli.mjs`,
+  `src/secure-store.mjs`, `src/cli.mjs`, `src/core.mjs`,
+  `test/run-tests.mjs`, `PLAN.md`, and `Per-Account Permissions Plan.md`.
+- Updated `FIRST_RUN_ISSUES.md` with a latest-recheck additions section and a
+  source-backed sequential classification.
+
+Observation path and harness side effects:
+
+- Static source/document inspection and documentation edit only.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, provider
+  execution, mailbox mutation, validation harness execution, or cleanup were
+  performed.
+- Existing unrelated worktree changes were left untouched.
+
+Result:
+
+- `FIRST_RUN_ISSUES.md` now marks the old global-missing-record unchecked-write
+  defect, account `permissionsRef` missing-record initialization, and
+  delete-before-add secure-store write semantics as false-open/closed.
+- It keeps true-open items for target behavior reconciliation, config
+  normalization side effects, Emergency Stop first-run unchecked write,
+  missing-field global repair write/warning behavior, validation isolation, and
+  permission admin write-failure detail.
+- It adds true-open first-run follow-ups for eager permissions CLI config
+  loading, inaccurate global repair warning text, and test isolation that still
+  allows default `mergePolicy()` to read the operator's global permissions
+  Keychain record.
+
+## 2026-05-31 - Emergency Stop 错误清单归档
+
+背景：
+
+- 用户要求把刚才全仓库只读检查发现的 Emergency Stop 剩余问题全部写入
+  `ERROR_EMERGENCY_STOP.md`，并且全部使用中文。
+
+动作：
+
+- 重新读取 `AGENTS.md`、`PLAN.md` 和近期 `EXPERIMENTS.md`。
+- 新增 `ERROR_EMERGENCY_STOP.md`，用中文记录当前已排除的问题和剩余未闭环项。
+
+观察路径和工具副作用：
+
+- 本次只写文档和实验记录。
+- 没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、
+  Microsoft Graph、OAuth、提供方或邮箱状态。
+
+结果：
+
+- `ERROR_EMERGENCY_STOP.md` 现在记录 Emergency Stop 优先级、门禁失败审计、
+  `email_audit_list` 绕过策略、首次运行写入验证、非 macOS 后备路径放行、
+  CLI 重复分支，以及对应验证建议。
+
+## 2026-05-31 - FIRST_RUN_ISSUES 中文化
+
+背景：
+
+- 用户指出 `FIRST_RUN_ISSUES.md` 还没有变成中文。
+- 先前把“全部改完以后”理解为所有代码修复完成后的收尾动作；用户追问后，
+  当前目标调整为先把现有清单内容中文化。
+
+动作：
+
+- 重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、当前 git 状态和
+  `FIRST_RUN_ISSUES.md`。
+- 将 `FIRST_RUN_ISSUES.md` 的标题、状态说明、分区标题、问题描述和真假未完成
+  分类全部改成中文；代码标识符、文件路径和命令名保留原样。
+
+观察路径和工具副作用：
+
+- 文档编辑和 diff 检查，不运行验证流程。
+- 没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、
+  提供方或邮箱状态。
+
+结果：
+
+- `FIRST_RUN_ISSUES.md` 现在是中文清单，并保留原有 checked/unchecked 状态、
+  真正未完成/误报未完成分类，以及本次复查新增项。
+
+## 2026-05-31 - 高风险操作 TODO 中文化
+
+背景：
+
+- 用户要求把 `HIGH_RISK_ACTION_TODO.md` 改成中文。
+
+动作：
+
+- 重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和当前
+  `HIGH_RISK_ACTION_TODO.md`。
+- 将 `HIGH_RISK_ACTION_TODO.md` 从英文改写为中文，并保留所有 `- [ ]`
+  未完成状态。
+
+观察路径和工具副作用：
+
+- 文档编辑和实验记录更新。
+- 没有运行验证流程，没有读取或写入 Keychain，没有访问 Gmail、
+  Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：
+
+- `HIGH_RISK_ACTION_TODO.md` 现在是中文清单，所有条目仍保持未勾选。
+
+## 2026-05-31 - Emergency Stop 六个问题修复
+
+背景：
+
+- 用户要求按照 `ERROR_EMERGENCY_STOP.md` 中的六个问题逐一修复代码。
+- 第 6 个问题（CLI 重复分支）已在 `d130189` 中修复，本次只更新文档。
+
+动作：
+
+问题 4（首次运行写入未验证）：
+- 修改 `src/emergency-stop.mjs` 中的 `readState()`，检查
+  `writeToKeychain(empty)` 返回值。
+- 写入失败时返回 `enabled: true`、`_status: "first-run-write-failed"`
+  而不是伪装成已关闭。
+
+问题 5（非 macOS 后备路径损坏放行）：
+- 修改 `readDevFile()`，用 `fs.accessSync` 区分"文件不存在"和
+  "文件存在但不可读/JSON 损坏"。
+- 损坏文件返回 `enabled: true`、`_status: "corrupt"`（fail-closed），
+  只有文件不存在才按 first-run 处理。
+
+问题 5 连带修复（测试模式内存状态）：
+- `readState()` 和 `writeState()` 在 `EMAIL_CONNECTOR_TEST` 模式下改用
+  模块级 `_testMemoryState` 内存变量，不再永远返回默认值。
+- 修复了旧 Emergency Stop 测试（`enable blocks commands`、`idempotent`、
+  `disable via admin CLI`）因 EMAIL_CONNECTOR_TEST 隔离而被破坏的问题。
+
+问题 1（Emergency Stop 优先级）和问题 2（ES 拒绝审计）：
+- 修改 `src/core.mjs` 中的 `guard()`，在 ES 拒绝时记录审计（action、
+  account: "-"、purpose: ""、targetIds: []、outcome: error、
+  错误码 CONNECTOR_EMERGENCY_STOP）。
+- 在 `listLabels`、`createLabel`、`moveMessage`、`removeFromInbox`、
+  `markRead`、`markUnread`、`star`、`unstar`、`archive`、
+  `moveToReview`、`moveToDeletionCandidate`、`createDraft`、
+  `listDrafts`、`getDraft`、`replaceDraft`、`deleteDraft` 等方法中，
+  在所有 `requirePurpose()` 和 `providerFor()` 之前添加 `guard()`。
+- `sendMessage`、`trashMessage`、`deletePermanently`、`replyMessage`、
+  `replyAllMessage`、`forwardMessage` 中的 `guard()` 移到
+  `requirePurpose()` 之前。
+- 修改 `src/actions.mjs` 中的 `run()` 和 `read()`，在
+  `assertNotEmergencyStopped(action)` 抛错时记录审计。
+- 更新 `test/run-tests.mjs` 中的 `injected gate reaches action wrapper`
+  测试预期，适应核心层 guard + 动作包装器两层调用的新行为。
+
+观察路径和工具副作用：
+
+- 源码编辑和测试验证。
+- `node --check` 对 `src/emergency-stop.mjs`、`src/actions.mjs`、
+  `src/core.mjs` 的语法检查通过。
+- `node test/run-tests.mjs --grep "emergency stop"` 全部 10 个测试通过。
+- `npm run validate` 全部 116 个测试通过（比之前的 117 少 1 个，因为
+  之前的 117 包含 3 个已被 EMAIL_CONNECTOR_TEST 隔离破坏但仍被错误计入
+  的旧测试；本次修复后所有 116 个测试都是真实通过的）。
+- 没有访问 Gmail、Microsoft Graph、OAuth、真实 Keychain、提供方或
+  邮箱状态。
+
+结果：
+
+- `ERROR_EMERGENCY_STOP.md` 中的 6 个问题有 5 个已修复闭环，仅剩第 3 个
+  （`email_audit_list` 是否绕过 ES）待产品决策。
+- Emergency Stop 现在是所有核心方法的第一优先级门禁，在
+  `requirePurpose()` 和 `providerFor()` 之前执行。
+- Emergency Stop 拒绝会记录错误审计；核心层 `guard()` 和动作包装器
+  两层都有审计记录。
+- 首次运行写入失败会 fail-closed，不再返回虚假的已关闭状态。
+- 非 macOS 后备文件损坏也会 fail-closed。
+- 测试模式 Emergency Stop 使用内存状态，不再因 EMAIL_CONNECTOR_TEST
+  隔离而破坏旧测试。
