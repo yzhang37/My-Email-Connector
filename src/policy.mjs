@@ -79,6 +79,8 @@ export function mergePolicy(policy = {}, options = {}) {
     ...DEFAULT_POLICY,
     ...policy,
   };
+  const readStore = options.readSecureStore || readSecureStore;
+  const writeStore = options.writeSecureStore || writeSecureStore;
 
   // Global permissions: mandatory secure store in normal runtime; memory in tests.
   const defaultRef = process.env.EMAIL_CONNECTOR_TEST || options.skipSecureStore ? {
@@ -97,7 +99,7 @@ export function mergePolicy(policy = {}, options = {}) {
   }
 
   if (ref.type === "macos-keychain") {
-    const result = readSecureStore(ref.service, ref.account);
+    const result = readStore(ref.service, ref.account);
     if (result.ok) {
       merged.permissions = normalizeGlobalPermissions(result.data);
       merged._permissionsSource = "secureStore";
@@ -105,8 +107,8 @@ export function mergePolicy(policy = {}, options = {}) {
       if (!Array.isArray(result.data.allowedActions) || !Array.isArray(result.data.confirmationRequired) || !Array.isArray(result.data.deniedActions)) {
         // Write repaired record back to secure store.
         let writeOk = false;
-        if (!process.env.EMAIL_CONNECTOR_TEST && !options.skipRepairWrite) {
-          writeOk = writeSecureStore(ref.service, ref.account, merged.permissions).ok;
+        if (!options.skipRepairWrite && (!process.env.EMAIL_CONNECTOR_TEST || options.writeSecureStore)) {
+          writeOk = writeStore(ref.service, ref.account, merged.permissions).ok;
         }
         merged.globalRepairWarning = {
           code: "GLOBAL_PERMISSIONS_REPAIRED",

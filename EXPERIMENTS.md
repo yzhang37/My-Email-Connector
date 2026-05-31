@@ -2226,3 +2226,13 @@ Result:
 观察路径和工具副作用：先运行 `node test/run-tests.mjs --grep "connectorWithAccounts preserves missing permissions"`，随后运行 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：定向单测通过；`npm run validate` 通过 143 个离线测试。
+
+## 2026-05-31 - 高风险 secure-store：global permissions repair 写失败 fake 覆盖
+
+背景：用户要求修复 `HIGH_RISK_ACTION_TODO.md` 中 secure-store 写失败测试闭合项；第一项是为 global permissions repair 的 secure-store 写失败增加直接 fake 注入测试。
+
+动作：在 `src/policy.mjs` 的 `mergePolicy()` 中增加只用于测试/调用方控制的 `readSecureStore` / `writeSecureStore` 注入点；生产路径默认仍使用原来的 secure-store helper。新增 `global permissions repair warning records secure-store write failure` 单元测试，用 fake read 返回缺字段的 global permissions，用 fake write 返回失败，确认 repair 在内存中完成、尝试写回一次、`globalRepairWarning.writtenToSecureStore` 为 `false`，且 warning 不包含 raw fake secure-store failure details。同步勾选 `HIGH_RISK_ACTION_TODO.md` 对应项，并更新 `PLAN.md` 验证数量。
+
+观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "global permissions repair warning records secure-store write failure"`，随后运行 `git diff --check` 和 `npm run validate`；测试使用 fake secure-store 注入，不访问真实 macOS Keychain，不运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作。
+
+结果：定向 fake 注入单测通过；`git diff --check` 通过；`npm run validate` 通过 144 个离线测试。

@@ -9,7 +9,7 @@ import { normalizeConfig, tokenizeRuleText, tokenizeSearchText } from "../src/co
 import { buildGoogleAuthUrl, finishGmailSetup, listGoogleOAuthClients, upsertGmailAccountConfig, upsertGoogleOAuthClientConfig } from "../src/gmail-setup.mjs";
 import { handleRequest } from "../src/mcp-server.mjs";
 import { normalizeSnippet, sanitizeMessageBody } from "../src/sanitize.mjs";
-import { ACTIONS, FORBIDDEN_ACTIONS } from "../src/policy.mjs";
+import { ACTIONS, FORBIDDEN_ACTIONS, mergePolicy } from "../src/policy.mjs";
 import { MATCH_MARKERS, createNaiveSequenceMatcher } from "../src/sequence-matcher.mjs";
 import { sharedAuditor } from "../src/audit.mjs";
 import { createPendingAction, confirmPendingAction, verifyPendingActionIntegrity } from "../src/pending-actions.mjs";
@@ -1601,6 +1601,40 @@ test("global permissionsRef broken blocks all actions", async () => {
     () => connector.search({ account: "demo", query: "test", purpose: "global broken ref blocks all test" }),
     (e) => e.code === "CONFIG_ERROR",
   );
+});
+
+test("global permissions repair warning records secure-store write failure", () => {
+  const writeCalls = [];
+  const policy = mergePolicy({
+    permissionsRef: {
+      type: "macos-keychain",
+      service: "email-connector.permissions.global.test",
+      account: "global",
+    },
+  }, {
+    readSecureStore: () => ({
+      ok: true,
+      data: {
+        allowedActions: ["message.search"],
+      },
+    }),
+    writeSecureStore: (service, account, data) => {
+      writeCalls.push({ service, account, data });
+      return { ok: false, error: "WRITE_FAILED", reason: "fake write denial" };
+    },
+  });
+
+  assert.equal(policy._permissionsSource, "secureStore", "broken-shape global permissions should still load from secure store");
+  assert.deepEqual(policy.permissions.allowedActions, ["message.search"], "global permissions should be normalized in memory");
+  assert.deepEqual(policy.permissions.confirmationRequired, [], "missing confirmationRequired should be repaired in memory");
+  assert.deepEqual(policy.permissions.deniedActions, [], "missing deniedActions should be repaired in memory");
+  assert.equal(writeCalls.length, 1, "repair should attempt one fake secure-store write");
+  assert.equal(writeCalls[0].service, "email-connector.permissions.global.test", "repair write should target the configured service");
+  assert.deepEqual(writeCalls[0].data.deniedActions, [], "repair write should receive normalized permissions");
+  assert.equal(policy.globalRepairWarning.code, "GLOBAL_PERMISSIONS_REPAIRED");
+  assert.equal(policy.globalRepairWarning.writtenToSecureStore, false, "warning must record failed secure-store write");
+  assert.ok(policy.globalRepairWarning.message.includes("could NOT be written back"), "warning should explain that only in-memory repair succeeded");
+  assert.ok(!JSON.stringify(policy.globalRepairWarning).includes("fake write denial"), "warning must not expose raw secure-store failure details");
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

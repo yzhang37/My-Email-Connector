@@ -22,7 +22,7 @@
 
 ## 策略与安全存储
 
-- [ ] 如果要把 secure-store 写失败从“源码核对已闭合”提升为“测试闭合”，需要为 global permissions repair 的 secure-store 写失败增加直接 fake 注入测试。当前代码会区分写回成功和失败 warning，但现有离线测试主要避免真实 Keychain 副作用。
+- [x] 如果要把 secure-store 写失败从“源码核对已闭合”提升为“测试闭合”，需要为 global permissions repair 的 secure-store 写失败增加直接 fake 注入测试。`global permissions repair warning records secure-store write failure` 通过 fake `readSecureStore` / `writeSecureStore` 注入覆盖写回失败：记录 `writtenToSecureStore: false`，保留 in-memory repair，并且 warning 不泄露 raw secure-store failure details。
 - [ ] 如果要把 account permissions secure-store 写失败从“源码核对已闭合”提升为“测试闭合”，需要为 `promote-to-secure-store` 和 admin `set` / `unset` / `reset` / `repair` 的 `writeSecureStore` 失败路径增加直接 fake 注入测试。
 
 ## 接口暴露与产品决策
