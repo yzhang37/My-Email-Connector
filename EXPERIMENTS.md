@@ -2276,3 +2276,45 @@ Result:
 观察路径和工具副作用：读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、`RESOURCE_WARNING.md`、`Per-Account Permissions Plan.md`、README、docs 和 skills 下的 Markdown；使用 `rg`、`wc`、`sed`、`git status`、Markdown 编辑和后续验证。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：文档结构已从多份独立 TODO/完成清单收口到 `PLAN.md` 作为当前状态源，`RESOURCE_WARNING.md` 保留真正仍打开的架构/资源警告，`Per-Account Permissions Plan.md` 不再维护实现进度或旧测试数字；`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。
+
+## 2026-05-31 - 复核 coder 声称的 7 个 drift closure
+
+背景：用户列出 `writeAllowlist` 语义、Emergency Stop 审计/actor、pending confirmation hash/cc/bcc/audit、global secure-store first-run、provider capability 输出、live provider 写语义、warning 输出形态 7 个问题，并要求独立判断 coder 声称“都修好了且单测压住了”是否可信。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md` 和近期 `EXPERIMENTS.md`；检查 `git status`、最新提交、`src/policy.mjs`、`src/core.mjs`、`src/actions.mjs`、`src/pending-actions.mjs`、`src/config.mjs`、`src/warnings.mjs`、`src/mcp-server.mjs`、`src/providers/gmail.mjs`、`src/providers/microsoft-graph.mjs`、`test/run-tests.mjs` 和相关 Markdown；用 `rg` 查找 `_warnings`、`writeAllowlist`、`requiresConfirmation`、`providerSupportedActions`、Graph/Gmail reply/forward 语义和测试覆盖；运行 `npm run validate`。
+
+观察路径和工具副作用：本次是源码/文档静态复核加离线测试；`npm run validate` 执行 CLI help 和 `test/run-tests.mjs`，测试开头设置 `EMAIL_CONNECTOR_TEST=1`，使用 memory/fake secure-store 和 stub provider，不运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，不读取或写入真实 Keychain。本次只更新 `EXPERIMENTS.md` 记录复核过程。
+
+结果：`npm run validate` 通过 146 个离线测试。7 项中 `writeAllowlist` public/runtime drift、Emergency Stop 审计/actor、pending plan hash 与 raw payload 分离、global secure-store first-run 旧风险、providerSupportedActions 输出、warning 输出统一都已有源码和测试证据；但 live provider 写语义不能算全修，`PLAN.md` 仍明确 DEFER Microsoft Graph reply/replyAll/forward 的 `cc` 处理或拒绝策略，以及真实 Gmail/Graph 写操作验证。
+
+## 2026-05-31 - RESOURCE_WARNING 与 PLAN 对账收口
+
+背景：用户指出 `RESOURCE_WARNING.md` 里有些任务看起来已经过时或重复，要求跟 `PLAN.md` 核对，并把过时项全部勾选且标记“已过时”。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和 `RESOURCE_WARNING.md`；以 `PLAN.md` 的 Completed State、Current Work 和 Validation caveat 作为当前状态源，压缩 `RESOURCE_WARNING.md` 的打开项，把仍有效的开放项保留为 Microsoft Graph `ccRecipients`、live provider 写验证、audit persistence、provider live edge cases、draft deletion confirmation UX、redaction limitation，以及 6 个合并后的架构方向；新增 `已过时/已合并项` 小节，把 warning schema/`_warnings`、permissions 空 warnings、pending confirm 已关闭项、Gmail reply/reply-all blocker、Gmail forward 旧广告语义、`accountPolicyAllowedActions` 执行安全 drift、test helper 自动 permissions、internal export 收窄和旧逐条架构债展开全部标记为 `[x] 已过时`。
+
+观察路径和工具副作用：本轮是 Markdown 和源码状态对账，使用 `rg`、`nl`、`git status` 读取文件并编辑 `RESOURCE_WARNING.md` / `EXPERIMENTS.md`；随后运行 `git diff --check` 和 `npm run validate`。验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`，设置 `EMAIL_CONNECTOR_TEST=1`，使用 memory/fake secure-store 和 stub/mock provider。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。`RESOURCE_WARNING.md` 当前剩 12 个未勾选打开项和 10 个 `[x] 已过时` 项；过时/重复项保留痕迹但不再算待修任务。
+
+追加纠偏：用户指出 live provider 写验证在 `PLAN.md` 中是 `DEFER`，不应计为当前打开任务；复核发现 Microsoft Graph `ccRecipients` 处理同样位于 `PLAN.md` 的 `DEFER` Current Work。已将这两项从 `RESOURCE_WARNING.md` 当前打开项移入“已过时/已合并/已延后项”，标记为 `[x] 已延后`。随后运行 `npm run validate`，通过 146 个离线测试。当前 `RESOURCE_WARNING.md` 剩 10 个未勾选打开项，其中 4 个当前开放项和 6 个架构债。
+
+## 2026-05-31 - RESOURCE_WARNING 退役项迁入 PLAN
+
+背景：用户要求严格处理 `RESOURCE_WARNING.md` 中的 `已过时/已合并/已延后项`，把整段迁入 `PLAN.md`，然后清理过时重复内容。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和 `RESOURCE_WARNING.md`；确认 `PLAN.md` 是当前产品状态源，`RESOURCE_WARNING.md` 应只保留当前打开资源/架构/验证债。新增 `PLAN.md` 的 Retired Resource Warning Items 小节，承接原 `RESOURCE_WARNING.md` 中的 DEFER、CLOSED、PRODUCT DECISION 和 MERGED 状态，并把 warning / pending confirmation / Gmail semantics / test helper / 架构展开等重复历史项压缩成不重复的当前契约。删除 `RESOURCE_WARNING.md` 中的历史完成段，只保留当前打开项、架构债和验证要求。
+
+观察路径和工具副作用：本轮是 Markdown 静态读取和编辑；使用 `pwd`、`git rev-parse`、`sed`、`nl`、`rg`、`git status` 和 `git diff` 观察文档状态。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。`RESOURCE_WARNING.md` 不再保留 `已过时/已合并/已延后项` 历史段，相关状态已由 `PLAN.md` 的 Retired Resource Warning Items 承接。
+
+## 2026-05-31 - PLAN 压缩与 RESOURCE_WARNING 覆盖复核
+
+背景：用户要求单独压缩 `PLAN.md`，并检查 `RESOURCE_WARNING.md` 的前内容是否都已经被 `PLAN.md` 涵盖。
+
+动作：重新读取 `AGENTS.md`、当前 `PLAN.md`、当前 `RESOURCE_WARNING.md` 和近期 `EXPERIMENTS.md`；用 `git show HEAD:RESOURCE_WARNING.md` 和当前 `RESOURCE_WARNING.md` 对照前版/现版 resource warning 内容。将 `PLAN.md` 从 100 行压缩到 72 行，保留 Product Contract、Current Behavior、Closed State、Accepted Decisions、Current Work And Resource-Warning Coverage、Validation 六个区块；把 `RESOURCE_WARNING.md` 前版的 5 个打开项和 15 个架构债分别归入 `PLAN.md` 的 DEFER、OPEN、ARCH、CLOSED / MERGED 条目。
+
+观察路径和工具副作用：本轮是 Markdown 静态读取和编辑；使用 `sed`、`tail`、`git status`、`git show HEAD:RESOURCE_WARNING.md`、`git diff`、`wc`、`rg` 观察文档状态。一次 `rg` 模式中的反引号被 shell 当作命令执行，随后用单引号重跑同一只读核对；没有状态副作用。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。覆盖复核未发现 `RESOURCE_WARNING.md` 前内容遗漏：旧 warning/Graph cc/live validation/schema/export 项和旧架构债都已落入压缩后 `PLAN.md` 的 Closed State、DEFER、OPEN、ARCH 或 CLOSED / MERGED 条目。
