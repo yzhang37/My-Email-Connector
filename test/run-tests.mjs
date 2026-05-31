@@ -2665,6 +2665,32 @@ test("confirm-time CONFIG_ERROR audits under original action", async () => {
   assert.ok(cfgAudit, "CONFIG_ERROR must be audited under original action (message.star)");
 });
 
+test("confirm-time missing permissions CONFIG_ERROR audits under original action", async () => {
+  const okConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_missing_perm", provider: "mock", address: "ct_missing_perm@e.com",
+    accountSelectorRules: ["ct_missing_perm"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.star"],
+      confirmationRequired: ["message.star"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => okConnector.star({ account: "ct_missing_perm", messageId: "mock-001", purpose: "missing permissions audit regression" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+
+  const missingConnector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ct_missing_perm", provider: "mock", address: "ct_missing_perm@e.com",
+    accountSelectorRules: ["ct_missing_perm"], mockFile: "fixtures/mock-mailbox.json",
+  }]})});
+  sharedAuditor().clear();
+  const r = await missingConnector.confirmAndExecute(pid);
+  assert.equal(r.ok, false, "confirm should fail when permissions are missing at confirm time");
+  assert.equal(r.errorCode, "CONFIG_ERROR", "failure should be config error");
+  const audit = missingConnector.listAudit();
+  const cfgAudit = audit.entries.find((e) => e.action === "message.star" && e.account === "ct_missing_perm@e.com" && e.outcome === "error" && e.error?.code === "CONFIG_ERROR");
+  assert.ok(cfgAudit, "missing permissions CONFIG_ERROR must be audited under original action (message.star)");
+});
+
 test("confirm-time tamper detection audits under original action", async () => {
   const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
     accountId: "ct_tamper", provider: "mock", address: "ct_tamper@e.com",

@@ -5,7 +5,7 @@
 ## 待确认流程
 
 - [x] 确认阶段的 `PERMISSION_DENIED` 必须写 audit 记录。confirm-time 权限重检失败现在会按原始 action 写入 error audit，并由 `confirm-time PERMISSION_DENIED audits under original action` 回归测试覆盖。
-- [ ] 确认阶段的 missing-permissions `CONFIG_ERROR` 必须写 audit 记录。当前 `permissionsSource: "secureStore-broken"` 分支有审计，但账号缺 permissions 的 `CONFIG_ERROR` 仍会直接 return。
+- [x] 确认阶段的 missing-permissions `CONFIG_ERROR` 必须写 audit 记录。账号缺 permissions 的确认期 `CONFIG_ERROR` 现在会按原始 action 写入 error audit，并由 `confirm-time missing permissions CONFIG_ERROR audits under original action` 回归测试覆盖。
 
 ## 审计覆盖
 

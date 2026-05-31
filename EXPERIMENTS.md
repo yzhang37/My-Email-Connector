@@ -2166,3 +2166,13 @@ Result:
 观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "confirm-time PERMISSION_DENIED|confirm-time scope failure|confirm-time CONFIG_ERROR"` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：confirm-time `PERMISSION_DENIED` 会以原始 action 写入 error audit；定向 3 个 confirm-time 测试通过；`npm run validate` 通过 135 个离线测试。
+
+## 2026-05-31 - 高风险 audit 2：confirm-time missing-permissions CONFIG_ERROR
+
+背景：用户要求逐项修复 `HIGH_RISK_ACTION_TODO.md` 中 5 个高风险 audit 缺口；第 2 项是 confirm-time missing-permissions `CONFIG_ERROR` 必须写 audit。
+
+动作：修改 `src/core.mjs` 的 `confirmAndExecute()` 缺 permissions 分支：pending action 已找到且原始 action 已知时，如果确认阶段发现账号没有 permissions 配置，先按原始 action 写入 `CONFIG_ERROR` error audit，再返回失败。新增 `confirm-time missing permissions CONFIG_ERROR audits under original action` 回归测试，模拟 pending 创建后同一账号变成无 permissions 配置。同步勾选 `HIGH_RISK_ACTION_TODO.md` 第 2 项，并更新 `PLAN.md` / 相关验证数字。
+
+观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "confirm-time missing permissions|confirm-time CONFIG_ERROR|confirm-time PERMISSION_DENIED"` 和 `npm run validate`；验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：confirm-time missing-permissions `CONFIG_ERROR` 会以原始 action 写入 error audit；定向 3 个 confirm-time 测试通过；`npm run validate` 通过 136 个离线测试。

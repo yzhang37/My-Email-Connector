@@ -7,7 +7,7 @@
 | Phase | 内容 | 状态 | 测试 |
 |---|---|---|---|
 | 1 | 权限模型基础 (permissions.mjs) | ✅ 完成 | 12 新, 76 总 全过 |
-| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 135 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
+| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 136 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
 | 3 | 结构化输出集成到 actions.mjs | ✅ 当前闭环 | warning 使用顶层 `warnings`，MCP warning-capable schema 已声明该字段，`INSECURE_LOCAL_PERMISSION_STORE` 由共享 builder 生成 |
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
 | 5 | Provider scope check | 当前目标完成 | 配置态 preflight；实授 token scope 验证 deferred |
@@ -415,7 +415,7 @@ confirm pending action
 error outcome，不再预先写 success。CLI 传入的 `enabledBy: "cli"` 会进入
 Emergency Stop 状态和 audit actor。Keychain 写入使用 `add-generic-password -U`，
 不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。`npm run validate` 已恢复
-通过，当前 135 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
+通过，当前 136 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
 Keychain `-U` 语义由本机 `security add-generic-password -h` 帮助输出 grounding。
 
 ### Scope check 当前边界

@@ -701,10 +701,21 @@ export function createConnector(options = {}) {
           }
         }
       } else if (account.permissionsSource !== "secureStore-broken") {
+        const message = `Account ${account.accountId} has no permissions configured.`;
+        sharedAuditor().record({
+          action: entry.action,
+          account: account.address,
+          purpose: entry.purpose,
+          targetIds,
+          dryRun: false,
+          confirmed: false,
+          outcome: "error",
+          error: { code: "CONFIG_ERROR", message },
+        });
         return {
           ok: false,
           errorCode: "CONFIG_ERROR",
-          message: `Account ${account.accountId} has no permissions configured.`,
+          message,
         };
       }
 

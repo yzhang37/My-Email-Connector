@@ -233,14 +233,14 @@
   - 问题：旧清单把 missing first run 写成 status-only，但当前 macOS 路径会尝试写入 disabled 记录，写失败返回 `_status: "first-run-write-failed"` 并 fail closed；测试环境使用内存状态。
   - 影响：旧 TODO 与当前行为不一致。
   - 修复：旧 first-run 清单内容和 per-account 计划已按当前行为更新；损坏记录仍不自动修复。
-  - 验证：最近全量验证为 `npm run validate` 135 tests，覆盖 Emergency Stop first-run 写失败和内存隔离。
+  - 验证：最近全量验证为 `npm run validate` 136 tests，覆盖 Emergency Stop first-run 写失败和内存隔离。
 
 - [x] 让 full validation first-run 隔离。
   - 位置：`test/run-tests.mjs`、`PLAN.md`。
   - 问题：旧问题是验证套件可能触达真实 macOS Keychain global permissions/Emergency Stop 记录。
   - 影响：本地测试不够隔离，有副作用风险。
   - 修复：当前 `EMAIL_CONNECTOR_TEST` 下 global permissions 默认使用 memory，测试 helper 也显式设置 memory permissionsRef；Emergency Stop 测试使用内存状态或注入 fake。
-  - 验证：旧 first-run 清单内容已过渡到 `PLAN.md`；最近全量验证为 `npm run validate` 135 tests。
+  - 验证：旧 first-run 清单内容已过渡到 `PLAN.md`；最近全量验证为 `npm run validate` 136 tests。
 
 ## 文档、清单和项目状态漂移
 
