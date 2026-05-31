@@ -13,7 +13,7 @@ import {
 import { normalizePermissions } from "./permissions.mjs";
 import { readSecureStore } from "./secure-store.mjs";
 import { expandHome, resolveConfigPath, readJsonFile, defaultConfigPath as defaultPath } from "./io.mjs";
-import { providerSupportedActions } from "./action-registry.mjs";
+import { getProviderActions } from "./provider-manifest.mjs";
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const WORD_CHAR_RE = /[\p{Letter}\p{Number}]/u;
@@ -191,7 +191,7 @@ export function listPublicAccounts(config) {
       address: account.address,
       displayName: account.displayName,
       accountSelectorRules: account.accountSelectorRules,
-      providerSupportedActions: providerSupportedActions(account.provider)
+      providerSupportedActions: getProviderActions(account.provider)
     }));
 }
 

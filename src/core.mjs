@@ -21,6 +21,7 @@ import {
 } from "./emergency-stop.mjs";
 import { confirmPendingAction, verifyPendingActionIntegrity } from "./pending-actions.mjs";
 import { COMPOSITE_STEPS } from "./action-registry.mjs";
+import { runCompositeSteps } from "./pipeline.mjs";
 
 const DEFAULT_EMERGENCY_STOP = Object.freeze({
   assertNotEmergencyStopped: defaultAssertNotEmergencyStopped,
@@ -445,17 +446,13 @@ export function createConnector(options = {}) {
       const reviewLabel = config.policy.reviewLabel || "Review";
       const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_REVIEW, account, purpose: input.purpose, pendingParams: {} });
       return w.run([input.messageId], async () => {
-        const partialResults = [];
-        // Step 1: Ensure review label exists
-        const { label } = await provider.createLabel({ name: reviewLabel });
-        partialResults.push({ step: "ensureLabel", ok: true, labelId: label.id });
-        // Step 2: Apply label to message
-        await provider.moveMessage({ id: input.messageId, labelId: label.id });
-        partialResults.push({ step: "applyLabel", ok: true, labelId: label.id });
-        // Step 3: Archive (remove from inbox)
-        await provider.removeFromInbox({ id: input.messageId });
-        partialResults.push({ step: "archive", ok: true });
-        return { ok: true, labelId: label.id, partialResults };
+        let label;
+        const { ok, partialResults } = await runCompositeSteps([
+          { step: "ensureLabel", method: "createLabel", fn: async () => { const r = await provider.createLabel({ name: reviewLabel }); label = r.label; return r; } },
+          { step: "applyLabel", method: "moveMessage", fn: async () => provider.moveMessage({ id: input.messageId, labelId: label.id }) },
+          { step: "archive", method: "removeFromInbox", fn: async () => provider.removeFromInbox({ id: input.messageId }) },
+        ]);
+        return { ok, labelId: label?.id, partialResults };
       });
     },
 
@@ -466,14 +463,13 @@ export function createConnector(options = {}) {
       const deletionLabel = config.policy.deletionCandidateLabel || "Deletion Candidate";
       const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_DELETION, account, purpose: input.purpose, pendingParams: {} });
       return w.run([input.messageId], async () => {
-        const partialResults = [];
-        const { label } = await provider.createLabel({ name: deletionLabel });
-        partialResults.push({ step: "ensureLabel", ok: true, labelId: label.id });
-        await provider.moveMessage({ id: input.messageId, labelId: label.id });
-        partialResults.push({ step: "applyLabel", ok: true, labelId: label.id });
-        await provider.removeFromInbox({ id: input.messageId });
-        partialResults.push({ step: "archive", ok: true });
-        return { ok: true, labelId: label.id, partialResults };
+        let label;
+        const { ok, partialResults } = await runCompositeSteps([
+          { step: "ensureLabel", method: "createLabel", fn: async () => { const r = await provider.createLabel({ name: deletionLabel }); label = r.label; return r; } },
+          { step: "applyLabel", method: "moveMessage", fn: async () => provider.moveMessage({ id: input.messageId, labelId: label.id }) },
+          { step: "archive", method: "removeFromInbox", fn: async () => provider.removeFromInbox({ id: input.messageId }) },
+        ]);
+        return { ok, labelId: label?.id, partialResults };
       });
     },
 
