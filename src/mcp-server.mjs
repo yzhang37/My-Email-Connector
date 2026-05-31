@@ -2,6 +2,7 @@ import readline from "node:readline";
 import { createConnector } from "./core.mjs";
 import { toSafeError } from "./errors.mjs";
 import { allToolDescriptors } from "./mcp-tool-descriptors.mjs";
+import { buildMcpRouteMap } from "./mcp-routes.mjs";
 
 const SERVER_INFO = Object.freeze({
   name: "email-connector",
@@ -81,62 +82,35 @@ export async function handleRequest(request, connectorOrFactory) {
 async function callTool(connector, params) {
   const name = params.name;
   const args = params.arguments || {};
-
   const routes = {
-    email_accounts_list: () => toolResult(connector.listAccounts()),
-    email_health_check: () => toolResult(connector.health()),
-    email_search: () => connector.search(args).then(toolResult),
-    email_get_message: () => connector.getMessage(args).then(toolResult),
-
-    // Labels / folders
-    email_labels_list: () => connector.listLabels(args).then(toolResult),
-    email_label_create: () => connector.createLabel(args).then(toolResult),
-    email_message_move: () => connector.moveMessage(args).then(toolResult),
-    email_message_remove_inbox: () => connector.removeFromInbox(args).then(toolResult),
-
-    // Message organization
-    email_mark_read: () => connector.markRead(args).then(toolResult),
-    email_mark_unread: () => connector.markUnread(args).then(toolResult),
-    email_star: () => connector.star(args).then(toolResult),
-    email_unstar: () => connector.unstar(args).then(toolResult),
-    email_archive: () => connector.archive(args).then(toolResult),
-    email_move_to_review: () => connector.moveToReview(args).then(toolResult),
-    email_move_to_deletion_candidate: () => connector.moveToDeletionCandidate(args).then(toolResult),
-
-    // Drafts
-    email_draft_create: () => connector.createDraft(args).then(toolResult),
-    email_draft_list: () => connector.listDrafts(args).then(toolResult),
-    email_draft_get: () => connector.getDraft(args).then(toolResult),
-    email_draft_replace: () => connector.replaceDraft(args).then(toolResult),
-    email_draft_delete: () => connector.deleteDraft(args).then(toolResult),
-
-    // Audit
-    email_audit_list: () => toolResult(connector.listAudit()),
-
-    // Send / trash
-    email_send: () => connector.sendMessage(args).then(toolResult),
-    email_trash: () => connector.trashMessage(args).then(toolResult),
-    email_delete_permanent: () => connector.deletePermanently(args).then(toolResult),
-    email_reply: () => connector.replyMessage(args).then(toolResult),
-    email_forward: () => connector.forwardMessage(args).then(toolResult),
-    email_reply_all: () => connector.replyAllMessage(args).then(toolResult),
-
-    // Emergency Stop & status
-    email_emergency_stop_enable: () =>
-      toolResult(connector.enableEmergencyStop({ reason: args.reason })),
-    email_connector_status: () =>
-      toolResult(connector.connectorStatus()),
-
-    // Pending action confirmation
-    email_pending_action_confirm: () =>
-      connector.confirmAndExecute(args.pendingActionId).then(toolResult),
+    ...buildMcpRouteMap(),
+    email_search: { method: "search" },
+    email_get_message: { method: "getMessage" },
   };
 
-  if (routes[name]) {
-    return await routes[name]();
+  // Sync methods (no promise return)
+  const syncMethods = new Set(["listAccounts", "health", "listAudit", "connectorStatus"]);
+
+  const route = routes[name];
+  if (!route) {
+    throw new Error(`Unknown tool: ${name}`);
   }
 
-  throw new Error(`Unknown tool: ${name}`);
+  const method = route.method;
+
+  if (route.adapter) {
+    const adaptedArgs = route.adapter(args);
+    if (typeof adaptedArgs === "string") {
+      return toolResult(await connector[method](adaptedArgs));
+    }
+    return toolResult(await connector[method](adaptedArgs));
+  }
+
+  if (syncMethods.has(method)) {
+    return toolResult(connector[method]());
+  }
+
+  return toolResult(await connector[method](args));
 }
 
 function toolResult(data) {
