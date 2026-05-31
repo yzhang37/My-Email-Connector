@@ -98,7 +98,7 @@ export function createConnector(options = {}) {
     sharedAuditor().record(record);
   }
 
-  function wrap({ action, account, purpose, confirm = false, pendingParams = {} }) {
+  function wrap({ action, account, purpose, pendingParams = {} }) {
     // CONFIG_ERROR if permissionsRef is set but secure store is broken
     if (account.permissionsSource === "secureStore-broken") {
       throw new ConnectorError(
@@ -114,7 +114,6 @@ export function createConnector(options = {}) {
       purpose,
       policy: config.policy,
       accountPermissions: account.permissions || null,
-      confirmed: confirm,
       provider: account.provider,
       grantedScopes: account.oauth?.scope ? account.oauth.scope.split(/\s+/) : undefined,
       pendingParams,
@@ -348,21 +347,21 @@ export function createConnector(options = {}) {
     async listLabels(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.LABELS_LIST, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.LABELS_LIST, account, purpose: input.purpose });
       return w.read(null, () => provider.listLabels());
     },
 
     async createLabel(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.LABEL_CREATE, account, purpose: input.purpose, confirm: input.confirm || false, pendingParams: { name: input.name } });
+      const w = wrap({ action: ACTIONS.LABEL_CREATE, account, purpose: input.purpose, pendingParams: { name: input.name } });
       return w.run([], () => provider.createLabel({ name: input.name }));
     },
 
     async moveMessage(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_MOVE, account, purpose: input.purpose, confirm: input.confirm || false, pendingParams: { labelId: input.labelId } });
+      const w = wrap({ action: ACTIONS.MESSAGE_MOVE, account, purpose: input.purpose, pendingParams: { labelId: input.labelId } });
       return w.run([input.messageId], () =>
         provider.moveMessage({ id: input.messageId, labelId: input.labelId }),
       );
@@ -371,7 +370,7 @@ export function createConnector(options = {}) {
     async removeFromInbox(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_REMOVE_INBOX, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.MESSAGE_REMOVE_INBOX, account, purpose: input.purpose });
       return w.run([input.messageId], () =>
         provider.removeFromInbox({ id: input.messageId }),
       );
@@ -382,35 +381,35 @@ export function createConnector(options = {}) {
     async markRead(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_MARK_READ, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.MESSAGE_MARK_READ, account, purpose: input.purpose });
       return w.run([input.messageId], () => provider.markRead({ id: input.messageId }));
     },
 
     async markUnread(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_MARK_UNREAD, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.MESSAGE_MARK_UNREAD, account, purpose: input.purpose });
       return w.run([input.messageId], () => provider.markUnread({ id: input.messageId }));
     },
 
     async star(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_STAR, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.MESSAGE_STAR, account, purpose: input.purpose });
       return w.run([input.messageId], () => provider.star({ id: input.messageId }));
     },
 
     async unstar(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_UNSTAR, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.MESSAGE_UNSTAR, account, purpose: input.purpose });
       return w.run([input.messageId], () => provider.unstar({ id: input.messageId }));
     },
 
     async archive(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.MESSAGE_ARCHIVE, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.MESSAGE_ARCHIVE, account, purpose: input.purpose });
       return w.run([input.messageId], () => provider.archive({ id: input.messageId }));
     },
 
@@ -418,7 +417,7 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const reviewLabel = config.policy.reviewLabel || "Review";
-      const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_REVIEW, account, purpose: input.purpose, confirm: input.confirm || false, pendingParams: {} });
+      const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_REVIEW, account, purpose: input.purpose, pendingParams: {} });
       return w.run([input.messageId], async () => {
         // Ensure review label exists, then apply it and archive
         const { label } = await provider.createLabel({ name: reviewLabel });
@@ -432,7 +431,7 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const deletionLabel = config.policy.deletionCandidateLabel || "Deletion Candidate";
-      const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_DELETION, account, purpose: input.purpose, confirm: input.confirm || false, pendingParams: {} });
+      const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_DELETION, account, purpose: input.purpose, pendingParams: {} });
       return w.run([input.messageId], async () => {
         const { label } = await provider.createLabel({ name: deletionLabel });
         await provider.moveMessage({ id: input.messageId, labelId: label.id });
@@ -446,7 +445,7 @@ export function createConnector(options = {}) {
     async createDraft(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.DRAFT_CREATE, account, purpose: input.purpose, confirm: input.confirm || false, pendingParams: { to: input.to, subject: input.subject, body: input.body } });
+      const w = wrap({ action: ACTIONS.DRAFT_CREATE, account, purpose: input.purpose, pendingParams: { to: input.to, subject: input.subject, body: input.body } });
       return w.run([], () =>
         provider.createDraft({ to: input.to, subject: input.subject, body: input.body }),
       );
@@ -455,7 +454,7 @@ export function createConnector(options = {}) {
     async listDrafts(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.DRAFT_LIST, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.DRAFT_LIST, account, purpose: input.purpose });
       return w.read(null, () =>
         provider.listDrafts({ maxResults: clampMaxResults(input.maxResults, config.policy) }),
       );
@@ -464,14 +463,14 @@ export function createConnector(options = {}) {
     async getDraft(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.DRAFT_GET, account, purpose: input.purpose, confirm: input.confirm || false });
+      const w = wrap({ action: ACTIONS.DRAFT_GET, account, purpose: input.purpose });
       return w.read([input.id], () => provider.getDraft({ id: input.id }));
     },
 
     async replaceDraft(input) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.DRAFT_REPLACE, account, purpose: input.purpose, confirm: input.confirm || false, pendingParams: { id: input.id, to: input.to, subject: input.subject, body: input.body } });
+      const w = wrap({ action: ACTIONS.DRAFT_REPLACE, account, purpose: input.purpose, pendingParams: { id: input.id, to: input.to, subject: input.subject, body: input.body } });
       return w.run([input.id], () =>
         provider.replaceDraft({ id: input.id, to: input.to, subject: input.subject, body: input.body }),
       );
@@ -485,7 +484,7 @@ export function createConnector(options = {}) {
         });
       }
       const { account, provider } = providerFor(input.account);
-      const w = wrap({ action: ACTIONS.DRAFT_DELETE, account, purpose: input.purpose, confirm: input.confirm || false, pendingParams: { id: input.id } });
+      const w = wrap({ action: ACTIONS.DRAFT_DELETE, account, purpose: input.purpose, pendingParams: { id: input.id } });
       return w.run([input.id], () => provider.deleteDraft({ id: input.id }));
     },
 

@@ -103,7 +103,7 @@ export async function runCli(argv) {
     }
 
     if (command === "label-create") {
-      printJson(await connector.createLabel({ account: options.account, name: options.name, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.createLabel({ account: options.account, name: options.name, purpose: options.purpose }));
       return;
     }
 
@@ -113,7 +113,6 @@ export async function runCli(argv) {
         messageId: options.messageId || options.id,
         labelId: options.labelId || options.label,
         purpose: options.purpose,
-        confirm: options.confirm,
       }));
       return;
     }
@@ -123,38 +122,37 @@ export async function runCli(argv) {
         account: options.account,
         messageId: options.messageId || options.id,
         purpose: options.purpose,
-        confirm: options.confirm,
       }));
       return;
     }
 
     // Organization commands
     if (command === "mark-read") {
-      printJson(await connector.markRead({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.markRead({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
       return;
     }
     if (command === "mark-unread") {
-      printJson(await connector.markUnread({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.markUnread({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
       return;
     }
     if (command === "star") {
-      printJson(await connector.star({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.star({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
       return;
     }
     if (command === "unstar") {
-      printJson(await connector.unstar({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.unstar({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
       return;
     }
     if (command === "archive") {
-      printJson(await connector.archive({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.archive({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
       return;
     }
     if (command === "move-to-review") {
-      printJson(await connector.moveToReview({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.moveToReview({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
       return;
     }
     if (command === "move-to-deletion") {
-      printJson(await connector.moveToDeletionCandidate({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose, confirm: options.confirm }));
+      printJson(await connector.moveToDeletionCandidate({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
       return;
     }
 
@@ -166,7 +164,6 @@ export async function runCli(argv) {
         subject: options.subject || "",
         body: options.body || "",
         purpose: options.purpose,
-        confirm: options.confirm,
       }));
       return;
     }
