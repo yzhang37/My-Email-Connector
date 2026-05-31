@@ -2,6 +2,12 @@
 
 Completed work with implementation and validation evidence.
 
+Status note: entries below are historical records of what was completed at the
+time. Current product status is tracked in `PLAN.md`. In particular, later
+2026-05-30 work changed the high-risk action boundary: named connector actions
+such as send, trash, permanent delete, reply, and forward can be exposed only
+through policy-gated tools, while raw provider requests remain forbidden.
+
 ## 2026-05-28 - Account Selector Resolution
 
 Added account selector resolution. `account` can now be an email address,
@@ -30,6 +36,11 @@ The future target now includes labels/folders, message organization, drafts,
 high-risk protection, and audit/policy, while send/delete/trash/raw provider
 requests remain forbidden.
 
+Superseded note: this was the 2026-05-28 boundary. The current boundary in
+`PLAN.md` allows named high-risk connector actions behind permissions,
+confirmation, audit, scope, and provider capability gates. Raw provider
+requests remain forbidden.
+
 Validation: `npm run validate` passed with 22 tests.
 
 Caveat: documentation-only; no mailbox write behavior or live provider reads
@@ -46,6 +57,10 @@ Implemented the entire accepted capability expansion:
   requiresConfirmation, and dryRun policy.
 - Forbidden actions are permanently blocked; no allowlist override.
 - Write actions require explicit inclusion in `writeAllowlist`.
+
+Superseded note: the current policy boundary keeps only `raw.request` in the
+permanent forbidden set. Named high-risk connector actions are permission
+governed, not hard-forbidden, when they exist as explicit connector tools.
 
 ### Audit System
 
@@ -90,7 +105,10 @@ Implemented the entire accepted capability expansion:
 - Read-only tools: `readOnlyHint: true`, `destructiveHint: false`.
 - Write tools: `readOnlyHint: false`, `destructiveHint: false`.
 - Draft delete: `destructiveHint: true`.
-- Forbidden actions (send, delete, trash, raw) do not exist as tools.
+- Historical state at this milestone: forbidden actions (send, delete, trash,
+  raw) did not exist as tools. Current state is different: send, trash,
+  permanent delete, reply, and forward are named policy-gated connector tools;
+  raw provider request is still absent.
 
 ### CLI
 

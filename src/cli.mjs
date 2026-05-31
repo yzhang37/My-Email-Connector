@@ -362,24 +362,24 @@ Usage:
 
 Labels / folders:
   email-connector labels --account mailbox --purpose text [--config path]
-  email-connector label-create --account mailbox --name label-name --purpose text [--config path] [--confirm]
+  email-connector label-create --account mailbox --name label-name --purpose text [--config path]
   email-connector move --account mailbox --message-id id --label-id id --purpose text [--config path]
-  email-connector remove-inbox --account mailbox --message-id id --purpose text [--config path] [--confirm]
+  email-connector remove-inbox --account mailbox --message-id id --purpose text [--config path]
 
 Organization:
-  email-connector mark-read --account mailbox --message-id id --purpose text [--config path] [--confirm]
-  email-connector mark-unread --account mailbox --message-id id --purpose text [--config path] [--confirm]
-  email-connector star --account mailbox --message-id id --purpose text [--config path] [--confirm]
-  email-connector unstar --account mailbox --message-id id --purpose text [--config path] [--confirm]
-  email-connector archive --account mailbox --message-id id --purpose text [--config path] [--confirm]
-  email-connector move-to-review --account mailbox --message-id id --purpose text [--config path] [--confirm]
-  email-connector move-to-deletion --account mailbox --message-id id --purpose text [--config path] [--confirm]
+  email-connector mark-read --account mailbox --message-id id --purpose text [--config path]
+  email-connector mark-unread --account mailbox --message-id id --purpose text [--config path]
+  email-connector star --account mailbox --message-id id --purpose text [--config path]
+  email-connector unstar --account mailbox --message-id id --purpose text [--config path]
+  email-connector archive --account mailbox --message-id id --purpose text [--config path]
+  email-connector move-to-review --account mailbox --message-id id --purpose text [--config path]
+  email-connector move-to-deletion --account mailbox --message-id id --purpose text [--config path]
 
 Drafts:
-  email-connector draft-create --account mailbox --to emails --subject text --body text --purpose text [--config path] [--confirm]
+  email-connector draft-create --account mailbox --to emails --subject text --body text --purpose text [--config path]
   email-connector draft-list --account mailbox --purpose text [--max-results n] [--config path]
   email-connector draft-get --account mailbox --id draft-id --purpose text [--config path]
-  email-connector draft-replace --account mailbox --id draft-id [--to emails] [--subject text] [--body text] --purpose text [--config path] [--confirm]
+  email-connector draft-replace --account mailbox --id draft-id [--to emails] [--subject text] [--body text] --purpose text [--config path]
   email-connector draft-delete --account mailbox --id draft-id --confirm --purpose text [--config path]
 
 Audit:

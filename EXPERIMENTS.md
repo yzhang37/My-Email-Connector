@@ -656,3 +656,40 @@ Result:
   `enableEmergencyStop()` to persist enabled state, but status remained disabled
   in this observation path, consistent with `writeState()` ignoring Keychain
   write failure.
+
+## 2026-05-30 - Documentation Drift Fix
+
+Context:
+
+- User asked to fix stale documentation entries one by one after the feature gap
+  review.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, `DONE.md`, and
+  `Per-Account Permissions Plan.md`.
+- Inspected the current worktree diff and noticed concurrent source changes in
+  `src/core.mjs` and `src/mcp-server.mjs` adding a partial `replyAll` surface.
+- Updated `PLAN.md`, `Per-Account Permissions Plan.md`, and `DONE.md` to
+  distinguish implemented high-risk MCP/core/provider surfaces from remaining
+  gaps.
+
+Observation path and harness side effects:
+
+- Documentation edits only.
+- No live provider calls, OAuth access, Keychain reads, Keychain writes, or test
+  harness execution were performed during this documentation fix.
+- Existing uncommitted source changes in `src/core.mjs` and `src/mcp-server.mjs`
+  were observed but not modified by this documentation pass.
+
+Result:
+
+- `PLAN.md` no longer says high-risk actions have generic implementation drift,
+  no longer says there is a stale defensive block list, no longer says
+  `listAccounts`/`health`/`connectorStatus` lack audit, and no longer lists the
+  current suite as 64 tests.
+- `Per-Account Permissions Plan.md` now says Phase 8 is mostly implemented but
+  not fully closed, with explicit remaining gaps for Emergency Stop, `replyAll`,
+  CLI pending-confirm flow, live validation, and secure-store tests/errors.
+- `DONE.md` now labels old send/delete/trash/raw statements as historical and
+  points readers back to the current product boundary in `PLAN.md`.

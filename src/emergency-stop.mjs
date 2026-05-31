@@ -126,9 +126,9 @@ function readState() {
 function writeState(next) {
   if (!isMacOS()) {
     writeDevFile(next);
-    return;
+    return true;
   }
-  writeToKeychain({
+  return writeToKeychain({
     enabled: next.enabled,
     reason: next.reason || null,
     enabledAt: next.enabledAt || null,
@@ -200,7 +200,9 @@ export function enableEmergencyStop({ reason, enabledBy = "mcp" } = {}) {
     enabledBy: wasAlready ? current.enabledBy : enabledBy,
   };
 
-  writeState(next);
+  if (!writeState(next)) {
+    return { ok: false, emergencyStop: current.enabled, message: "Failed to persist Emergency Stop state to secure store." };
+  }
 
   return {
     ok: true,
@@ -216,7 +218,9 @@ export function disableEmergencyStop() {
   const current = readState();
   const wasEnabled = current.enabled;
 
-  writeState(defaultState());
+  if (!writeState(defaultState())) {
+    return { ok: false, emergencyStop: wasEnabled, message: "Failed to persist Emergency Stop state to secure store." };
+  }
 
   return {
     ok: true,
