@@ -3,6 +3,7 @@ import { toSafeError } from "./errors.mjs";
 import { runGmailSetup } from "./gmail-setup.mjs";
 import { startMcpServer } from "./mcp-server.mjs";
 import { loadConfig } from "./config.mjs";
+import { buildCliDispatchMap, printHelp as printHelpText } from "./cli-dispatch.mjs";
 import {
   permissionsShow,
   permissionsEvaluate,
@@ -17,7 +18,7 @@ export async function runCli(argv) {
   const [command, ...rest] = argv;
 
   if (!command || command === "help" || command === "--help" || command === "-h") {
-    printHelp();
+    process.stdout.write(printHelpText());
     return;
   }
 
@@ -66,175 +67,25 @@ export async function runCli(argv) {
     return;
   }
 
-  // Emergency Stop — handled above before parseArgs
-  // status — handled above before parseArgs
-
   const connector = createConnector({ configPath: options.config });
+  const dispatch = buildCliDispatchMap();
 
   try {
-    // Existing commands
-    if (command === "accounts") { printJson(connector.listAccounts()); return; }
-    if (command === "health") { printJson(connector.health()); return; }
-
-    if (command === "search") {
-      printJson(await connector.search({
-        account: options.account,
-        all: options.all === true,
-        query: options.query || "",
-        maxResults: options.maxResults ? Number(options.maxResults) : undefined,
-        purpose: options.purpose,
-      }));
-      return;
-    }
-
-    if (command === "get") {
-      printJson(await connector.getMessage({
-        account: options.account,
-        id: options.id,
-        purpose: options.purpose,
-      }));
-      return;
-    }
-
-    // Label / folder commands
-    if (command === "labels") {
-      printJson(await connector.listLabels({ account: options.account, purpose: options.purpose }));
-      return;
-    }
-
-    if (command === "label-create") {
-      printJson(await connector.createLabel({ account: options.account, name: options.name, purpose: options.purpose }));
-      return;
-    }
-
-    if (command === "move") {
-      printJson(await connector.moveMessage({
-        account: options.account,
-        messageId: options.messageId || options.id,
-        labelId: options.labelId || options.label,
-        purpose: options.purpose,
-      }));
-      return;
-    }
-
-    if (command === "remove-inbox") {
-      printJson(await connector.removeFromInbox({
-        account: options.account,
-        messageId: options.messageId || options.id,
-        purpose: options.purpose,
-      }));
-      return;
-    }
-
-    // Organization commands
-    if (command === "mark-read") {
-      printJson(await connector.markRead({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
-      return;
-    }
-    if (command === "mark-unread") {
-      printJson(await connector.markUnread({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
-      return;
-    }
-    if (command === "star") {
-      printJson(await connector.star({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
-      return;
-    }
-    if (command === "unstar") {
-      printJson(await connector.unstar({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
-      return;
-    }
-    if (command === "archive") {
-      printJson(await connector.archive({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
-      return;
-    }
-    if (command === "move-to-review") {
-      printJson(await connector.moveToReview({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
-      return;
-    }
-    if (command === "move-to-deletion") {
-      printJson(await connector.moveToDeletionCandidate({ account: options.account, messageId: options.messageId || options.id, purpose: options.purpose }));
-      return;
-    }
-
-    // Draft commands
-    if (command === "draft-create") {
-      printJson(await connector.createDraft({
-        account: options.account,
-        to: options.to ? options.to.split(",").map((s) => s.trim()) : [],
-        subject: options.subject || "",
-        body: options.body || "",
-        purpose: options.purpose,
-      }));
-      return;
-    }
-    if (command === "draft-list") {
-      printJson(await connector.listDrafts({
-        account: options.account,
-        maxResults: options.maxResults ? Number(options.maxResults) : undefined,
-        purpose: options.purpose,
-      }));
-      return;
-    }
-    if (command === "draft-get") {
-      printJson(await connector.getDraft({ account: options.account, id: options.id, purpose: options.purpose }));
-      return;
-    }
-    if (command === "draft-replace") {
-      printJson(await connector.replaceDraft({
-        account: options.account,
-        id: options.id,
-        to: options.to ? options.to.split(",").map((s) => s.trim()) : undefined,
-        subject: options.subject,
-        body: options.body,
-        purpose: options.purpose,
-      }));
-      return;
-    }
-    if (command === "draft-delete") {
-      printJson(await connector.deleteDraft({
-        account: options.account,
-        id: options.id,
-        confirm: options.confirm === true || options.confirm === "true",
-        purpose: options.purpose,
-      }));
-      return;
-    }
-
-    // Audit
-    if (command === "audit") {
-      printJson(connector.listAudit());
-      return;
-    }
-
-    // Send / trash / delete
-    if (command === "send") {
-      printJson(await connector.sendMessage({ account: options.account, to: options.to ? options.to.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
-      return;
-    }
-    if (command === "reply") {
-      printJson(await connector.replyMessage({ account: options.account, messageId: options.messageId, threadId: options.threadId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
-      return;
-    }
-    if (command === "reply-all") {
-      printJson(await connector.replyAllMessage({ account: options.account, messageId: options.messageId, threadId: options.threadId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
-      return;
-    }
-    if (command === "forward") {
-      printJson(await connector.forwardMessage({ account: options.account, messageId: options.messageId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
-      return;
-    }
-    if (command === "trash") {
-      printJson(await connector.trashMessage({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
-      return;
-    }
-    if (command === "delete-permanent") {
-      printJson(await connector.deletePermanently({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
-      return;
-    }
-
-    // Pending action confirmation
-    if (command === "confirm") {
-      printJson(await connector.confirmAndExecute(options.id));
+    const entry = dispatch[command];
+    if (entry) {
+      if (entry.sync) {
+        printJson(connector[entry.method]());
+      } else if (entry.build) {
+        const input = entry.build(options);
+        if (typeof input === "string") {
+          // confirmAndExecute takes a plain string arg
+          printJson(await connector[entry.method](input));
+        } else {
+          printJson(await connector[entry.method](input));
+        }
+      } else {
+        printJson(await connector[entry.method]());
+      }
       return;
     }
   } catch (error) {
@@ -326,62 +177,3 @@ async function handlePermissions(argv) {
   }
 }
 
-function printHelp() {
-  process.stdout.write(`email-connector
-
-Usage:
-  email-connector mcp
-  email-connector accounts [--config path]
-  email-connector health [--config path]
-  email-connector search --account mailbox --query text --purpose text [--max-results n] [--config path]
-  email-connector search --all --query text --purpose text [--max-results n] [--config path]
-  email-connector get --account mailbox --id message-id --purpose text [--config path]
-  email-connector gmail setup [--account-id id] [--address you@gmail.com] ...
-
-Labels / folders:
-  email-connector labels --account mailbox --purpose text [--config path]
-  email-connector label-create --account mailbox --name label-name --purpose text [--config path]
-  email-connector move --account mailbox --message-id id --label-id id --purpose text [--config path]
-  email-connector remove-inbox --account mailbox --message-id id --purpose text [--config path]
-
-Organization:
-  email-connector mark-read --account mailbox --message-id id --purpose text [--config path]
-  email-connector mark-unread --account mailbox --message-id id --purpose text [--config path]
-  email-connector star --account mailbox --message-id id --purpose text [--config path]
-  email-connector unstar --account mailbox --message-id id --purpose text [--config path]
-  email-connector archive --account mailbox --message-id id --purpose text [--config path]
-  email-connector move-to-review --account mailbox --message-id id --purpose text [--config path]
-  email-connector move-to-deletion --account mailbox --message-id id --purpose text [--config path]
-
-Drafts:
-  email-connector draft-create --account mailbox --to emails --subject text --body text --purpose text [--config path]
-  email-connector draft-list --account mailbox --purpose text [--max-results n] [--config path]
-  email-connector draft-get --account mailbox --id draft-id --purpose text [--config path]
-  email-connector draft-replace --account mailbox --id draft-id [--to emails] [--subject text] [--body text] --purpose text [--config path]
-  email-connector draft-delete --account mailbox --id draft-id --confirm --purpose text [--config path]
-
-Audit:
-  email-connector audit [--config path]
-
-Send / Trash / Delete:
-  email-connector send --account mailbox --to emails --subject text --body text --purpose text [--config path]
-  email-connector reply --account mailbox --message-id id --to emails --body text --purpose text [--config path]
-  email-connector reply-all --account mailbox --message-id id --body text --purpose text [--config path]
-  email-connector forward --account mailbox --message-id id --to emails --body text --purpose text [--config path]
-  email-connector trash --account mailbox --message-ids ids --purpose text [--config path]
-  email-connector delete-permanent --account mailbox --message-ids ids --purpose text [--config path]
-
-Emergency Stop (admin CLI):
-  email-connector emergency-stop enable [--reason text] [--config path]
-  email-connector emergency-stop disable [--config path]
-  email-connector status [--config path]
-
-Pending confirmation:
-  email-connector confirm --id pendingActionId [--config path]
-
-Defaults:
-  config path: EMAIL_CONNECTOR_CONFIG or ~/.email-connector/accounts.json
-  account selector: string listed in accountSelectorRules, or sentence containing one configured account rule
-  live secret store: macOS Keychain refs in config
-`);
-}

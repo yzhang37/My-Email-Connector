@@ -552,13 +552,19 @@ export function createConnector(options = {}) {
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_TRASH, account, purpose: input.purpose });
       if (!provider.trashMessage) providerCapabilityFailure(ACTIONS.MESSAGE_TRASH, account, input.purpose, ids, "Trash not supported by this provider.");
+      const partialResults = [];
       await w.run(ids, async () => {
         for (const id of ids) {
-          await provider.trashMessage({ id });
+          try {
+            await provider.trashMessage({ id });
+            partialResults.push({ targetId: id, ok: true });
+          } catch (error) {
+            partialResults.push({ targetId: id, ok: false, error: toSafeError(error) });
+          }
         }
       });
       const isDry = isDryRun(config.policy);
-      return { ok: true, trashed: isDry ? 0 : ids.length, dryRun: isDry || undefined };
+      return { ok: true, trashed: isDry ? 0 : ids.length, dryRun: isDry || undefined, partialResults };
     },
 
     async deletePermanently(input) {
@@ -568,13 +574,19 @@ export function createConnector(options = {}) {
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_DELETE_PERMANENT, account, purpose: input.purpose });
       if (!provider.deletePermanent) providerCapabilityFailure(ACTIONS.MESSAGE_DELETE_PERMANENT, account, input.purpose, ids, "Permanent delete not supported by this provider.");
+      const partialResults = [];
       await w.run(ids, async () => {
         for (const id of ids) {
-          await provider.deletePermanent({ id });
+          try {
+            await provider.deletePermanent({ id });
+            partialResults.push({ targetId: id, ok: true });
+          } catch (error) {
+            partialResults.push({ targetId: id, ok: false, error: toSafeError(error) });
+          }
         }
       });
       const isDry = isDryRun(config.policy);
-      return { ok: true, deleted: isDry ? 0 : ids.length, dryRun: isDry || undefined };
+      return { ok: true, deleted: isDry ? 0 : ids.length, dryRun: isDry || undefined, partialResults };
     },
 
     async replyMessage(input) {
@@ -924,12 +936,16 @@ async function executeAction(action, account, targetIds, provider, payload = {},
       return { ok: true, action, targetIds };
     case "message.trash":
       for (const tid of targetIds) {
-        if (tid) await provider.trashMessage({ id: tid });
+        if (tid) {
+          try { await provider.trashMessage({ id: tid }); } catch (e) { /* continue */ }
+        }
       }
       return { ok: true, action, targetIds };
     case "message.deletePermanent":
       for (const tid of targetIds) {
-        if (tid) await provider.deletePermanent({ id: tid });
+        if (tid) {
+          try { await provider.deletePermanent({ id: tid }); } catch (e) { /* continue */ }
+        }
       }
       return { ok: true, action, targetIds };
     default:
