@@ -10,6 +10,8 @@ import {
   assertSequenceMatcher,
   sequenceKey,
 } from "./sequence-matcher.mjs";
+import { normalizePermissions } from "./permissions.mjs";
+import { readSecureStore } from "./secure-store.mjs";
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const WORD_CHAR_RE = /[\p{Letter}\p{Number}]/u;
@@ -85,7 +87,7 @@ export function normalizeConfig(parsed, baseDir = process.cwd(), options = {}) {
 
   return {
     version: 1,
-    policy: mergePolicy(parsed.policy),
+    policy: mergePolicy(parsed.policy, { ...options, skipRepairWrite: true }),
     accounts,
     baseDir,
     sequenceMatcher,
@@ -97,15 +99,7 @@ function normalizeAccount(account, accountIds, baseDir) {
     throw new ConnectorError("Each account must be an object.", { code: "INVALID_ACCOUNT" });
   }
 
-  const configuredAccountId = account.accountId == null ? "" : String(account.accountId).trim();
-  const legacyAlias = account.alias == null ? "" : String(account.alias).trim();
-  if (configuredAccountId && legacyAlias && configuredAccountId !== legacyAlias) {
-    throw new ConnectorError("accountId and legacy alias must be identical when both are present.", {
-      code: "ACCOUNT_ID_ALIAS_MISMATCH"
-    });
-  }
-
-  const accountId = configuredAccountId || legacyAlias;
+  const accountId = String(account.accountId || "").trim();
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,62}$/.test(accountId)) {
     throw new ConnectorError("Account accountId must be 2-63 chars: letters, digits, underscore, or hyphen.", {
       code: "INVALID_ACCOUNT_ID"
@@ -126,10 +120,43 @@ function normalizeAccount(account, accountIds, baseDir) {
   const displayName = configuredDisplayName || address || accountId;
   const accountSelectorRules = normalizeAccountSelectorRules(account.accountSelectorRules);
 
+  // Normalize account permissions
+  let permissions = null;
+  let permissionsSource = null;
+  if (account.permissionsRef) {
+    // permissionsRef takes precedence — read from secure store.
+    const ref = account.permissionsRef;
+    if (ref.type === "macos-keychain") {
+      const result = readSecureStore(ref.service, ref.account);
+      if (result.ok) {
+        permissions = normalizePermissions(result.data);
+        if (permissions) {
+          permissions = Object.freeze({ ...permissions, _source: "secureStore" });
+        }
+        permissionsSource = "secureStore";
+      } else {
+        // Read failed → CONFIG_ERROR path. Mark as broken.
+        permissions = null;
+        permissionsSource = "secureStore-broken";
+      }
+    } else {
+      // Unknown permissionsRef type → fail closed.
+      permissions = null;
+      permissionsSource = "secureStore-broken";
+    }
+  } else if (account.permissions) {
+    // Inline permissions from local config.
+    permissions = normalizePermissions(account.permissions);
+    if (permissions) {
+      permissions = Object.freeze({ ...permissions, _source: "localFile" });
+      permissionsSource = "localFile";
+    }
+  }
+  // If neither permissionsRef nor inline permissions exist,
+  // permissions stays null → CONFIG_ERROR when used.
+
   return Object.freeze({
-    ...account,
     accountId,
-    alias: legacyAlias || undefined,
     provider,
     address,
     displayName,
@@ -138,7 +165,11 @@ function normalizeAccount(account, accountIds, baseDir) {
     selectorRules: compileAccountSelectorRules({
       accountSelectorRules
     }),
-    baseDir
+    permissions,
+    permissionsSource,
+    baseDir,
+    oauth: account.oauth || undefined,
+    mockFile: account.mockFile || undefined,
   });
 }
 
@@ -165,15 +196,25 @@ export function listPublicAccounts(config) {
       address: account.address,
       displayName: account.displayName,
       accountSelectorRules: account.accountSelectorRules,
-      capabilities: providerCapabilities(account.provider)
+      providerSupportedActions: providerSupportedActions(account.provider)
     }));
 }
 
-function providerCapabilities(provider) {
-  if (provider === "mock") {
-    return ["search", "get", "offline-test"];
+function providerSupportedActions(provider) {
+  // Actions the provider adapter actually implements (not necessarily allowed by policy).
+  const actions = [
+    "search", "get",
+    "labels.list", "label.create", "message.move", "message.removeInbox",
+    "message.markRead", "message.markUnread", "message.star", "message.unstar", "message.archive",
+    "message.moveToReview", "message.moveToDeletionCandidate",
+    "draft.create", "draft.list", "draft.get", "draft.replace", "draft.delete",
+    "message.send", "message.reply", "message.replyAll", "message.forward",
+    "message.trash", "message.deletePermanent",
+  ];
+  if (provider === "gmail") {
+    return actions.filter((action) => action !== "message.forward");
   }
-  return ["search", "get", "live-read"];
+  return actions;
 }
 
 export function getAccount(config, selector) {
@@ -187,7 +228,7 @@ export function getAccount(config, selector) {
   return account;
 }
 
-export function resolveAccount(config, selector) {
+function resolveAccount(config, selector) {
   const searchSequence = tokenizeSearchText(selector);
   if (searchSequence.length === 0) {
     return null;

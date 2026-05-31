@@ -1,256 +1,72 @@
 # Project Plan
 
-This document tracks the product shape, accepted decisions, current behavior,
-open work, and validation status. It is not a chronological work log; put trial
-and error in `EXPERIMENTS.md`. Completed work records live in `DONE.md`.
+This document is the current product contract for `email-connector`: boundary, active behavior, accepted decisions, open work, resource-warning coverage, and validation evidence. Trial/error history belongs in `EXPERIMENTS.md`; workflow rules belong in `AGENTS.md`.
 
-## Product Boundary
+## Product Contract
 
-This project owns:
+`email-connector` is a local, policy-gated, multi-mailbox bridge for configured Gmail, Microsoft Graph, and mock accounts. It lets authorized local clients inspect accounts, search/read mail, manage labels/folders/drafts, and run named connector write actions such as send, trash, permanent delete, reply, reply-all, and forward through explicit policy gates and audit.
 
-- A local mailbox bridge for configured Gmail, Microsoft Graph, and mock
-  accounts.
-- Mapping user-facing mailbox selectors to internal configured accounts.
-- Read operations: account inspection, health checks, search, and explicit
-  message reads.
-- Policy-mediated write operations: labels/folders, message organization
-  (read/unread, star/unstar, archive, review, deletion candidate), and draft
-  lifecycle (create, list, get, replace, confirm-gated delete).
-- Central audit trail recording every action with account, purpose, action,
-  target ids, dry-run status, and outcome.
+It does not own raw Gmail API / Microsoft Graph / arbitrary provider endpoint passthrough, unmanaged mailbox mutation outside named policy-approved actions, empty-trash, attachment download, persistent audit storage, or live-provider validation unless that work is explicitly accepted later. `raw.request` is permanently forbidden; named connector actions are governed by permissions, confirmation, audit, scope, and provider capability checks.
 
-This project does not own:
+Hard constraints: runtime secrets stay out of tracked files, logs, fixtures, tests, and tool outputs; runtime config may reference secrets only through `*Ref` objects, with macOS Keychain as the default secret store; mailbox reads and policy-mediated writes require a purpose unless local policy disables it; cross-account search fails closed unless local policy explicitly allows it; per-account permissions are the active permission model, with `deniedActions` blocking first, `confirmationRequired` creating pending actions, `allowedActions` allowing direct execution, and unset actions failing closed; provider scope checks are configured-scope preflight only, while live granted-scope verification and provider 401/403 normalization are deferred.
 
-- Sending, replying, forwarding, or otherwise transmitting mail.
-- Permanent deletion, trash/delete, or any equivalent destructive removal.
-- Raw Gmail API, Microsoft Graph API, or provider endpoint passthrough tools.
-- Arbitrary mailbox mutation outside named, policy-approved actions.
-- Attachment download, unless separately designed and accepted later.
+## Current Behavior
 
-Hard principles:
+- Account selection uses explicit `accountSelectorRules`; `accountId` is a stable machine identifier and output field, not a selector. `address`, `displayName`, `accountId`, and stray legacy `alias` fields do not become implicit selector rules; legacy `accountNames` was removed.
+- Selector matching follows `中文规则.md`: rules and search text become symbol sequences with tokens plus `space`, `punctuation_splitter`, and `script_boundary`; a complete rule sequence must appear contiguously. Matching is grouped by account; multiple rules for one account are okay, multiple accounts fail closed.
+- Reads require purpose by default, cross-account search is fail-closed by default, and message body reads are explicit, account-scoped, and message-id-scoped. Prefer metadata, headers, and snippets.
+- Writes require explicit account selection, explicit targets, purpose, and per-account permission approval before provider calls. `deniedActions` and unset actions stop before pending confirmation or provider execution.
+- Pending confirmation only applies when permission decision is `CONFIRM`. Safe metadata and hashes are bound to a private in-memory execution payload; raw recipients, subject, body, and similar provider parameters must not appear in MCP/CLI output, audit records, config, logs, fixtures, or safe details. Pending actions are TTL-bound and single-use.
+- Audit records covered normal action paths and gate failures with timestamp, action, account, purpose, target ids, dry-run/confirmation status where applicable, and outcome; audit records never contain secrets or full message bodies. The current audit trail is in-memory only.
+- Gmail setup keeps new OAuth client data pending in memory until final setup, validates account/profile/secret refs before persistence, rejects profile-only first-run configs and unsafe profile/ref overwrites, stages config commit around Keychain writes, reports partial secret writes with safe refs, and uses no Transaction/transaction abstraction.
+- Provider adapters expose only explicit connector methods. No generic Gmail or Graph request helper exists. Gmail reply/reply-all semantics are grounded and covered offline; Gmail forward fails closed and is not advertised until full forwarded MIME reconstruction exists.
 
-- Runtime secrets stay out of tracked files and tool outputs.
-- Mailbox reads and policy-mediated writes require a purpose unless local
-  policy disables that rule.
-- Cross-account search remains fail-closed unless local policy explicitly
-  allows it.
-- Forbidden actions (send, delete, trash, forward, reply, replyAll, raw
-  requests) are permanently blocked at every exposed layer: MCP manifest, CLI,
-  provider adapter, and runtime policy.
-- Write actions require explicit inclusion in `writeAllowlist`.
-- Provider OAuth scopes must be least-privilege where possible. Gmail setup
-  reads `gmail.readonly`; operators who enable write actions must broaden
-  scopes intentionally.
+## Closed State
 
-## Goals
+- First-run, secure-store, account permissions, Emergency Stop, Gmail setup, demo/onboarding, repository drift, warning output, and high-risk action tracked issues are closed for the current offline contract.
+- Public account output uses `providerSupportedActions`; public/runtime surfaces no longer expose legacy `writeAllowlist` / global `requiresConfirmation`; normal write commands no longer pass a misleading direct `confirm`; `connectorWithAccounts()` no longer auto-injects account permissions and has missing-permissions regression coverage.
+- Warning output is centralized as top-level `warnings` on warning-capable outputs; `INSECURE_LOCAL_PERMISSION_STORE` is generated by `src/warnings.mjs`; MCP warning-capable output schemas declare optional `warnings`.
+- High-risk pending plans expose safe hashes for `to`, `cc`, `bcc`, `subject`, and `body`; raw execution payload fields are re-hashed before provider execution; confirm-time provider execution uses the resolved account object; `pendingActionId` uses the current 64-hex format; expired pending payloads are cleaned proactively.
+- Confirm-time provider-scope, secure-store-broken config-ref, `PERMISSION_DENIED`, missing-permissions `CONFIG_ERROR`, raw payload tamper, provider capability failures before `w.run()`, and confirm failure audit action naming are covered offline.
+- Dead exports `safeResult` and `isPendingActionValid`, external provider `getMessageMeta`, duplicate CLI `status` / `emergency-stop` branches, and the old `readRawConfig()` runtime-load side effect are closed.
+- Obsolete standalone completion/TODO material has been folded into this plan. Current product decisions, completed states, deferred items, and validation caveats should be read from this file instead of old checklist files.
 
-- Preserve the existing account, search, and read behavior.
-- Policy-mediated write actions protected by allowlist, dry-run, confirmation,
-  and permanent forbidden-action enforcement.
-- Label/folder capabilities: list, create, move messages, remove from inbox
-  without permanent deletion.
-- Message organization: mark read/unread, star/unstar, archive, and move to
-  operator-defined review or deletion-candidate locations.
-- Draft capabilities: create, list/read, replace draft content, and
-  confirm-gated draft deletion.
-- Expose only policy-filtered MCP tools and CLI commands; do not expose raw
-  provider APIs.
-- Keep offline validation strong, with live Gmail/Microsoft validation only
-  when real OAuth setup and network access are intentionally in scope.
+## Accepted Decisions
 
-## Non-Goals
+- 2026-05-28: Expand beyond read-only into labels/folders, message organization, and drafts.
+- 2026-05-29: Use explicit `accountSelectorRules` and the tokenizer/sequence-matcher design; `accountId` is the stable machine identifier; legacy `alias` and `accountNames` are not current selector fields.
+- 2026-05-30: Only raw provider requests are outside per-account permissions. Send/delete/trash/reply/forward are connector actions governed by permissions, confirmation, audit, scope, and provider capability checks.
+- 2026-05-30: Use configured-scope preflight instead of live granted-scope verification.
+- 2026-05-31: Per-account permissions are the first layer for delete/trash; pending confirmation is only the second layer when permission decision is `CONFIRM`.
+- 2026-05-31: Gmail setup first-run cleanup must not introduce a Transaction/transaction abstraction.
+- 2026-05-31: `email_audit_list` is an Emergency Stop diagnostic bypass; Emergency Stop blocks mailbox access and mutation while audit inspection remains available for incident diagnosis.
 
-- Sending mail, sending drafts, replying, forwarding, or scheduling sends.
-- Permanent delete, trash/delete, empty trash, or bypassing review labels.
-- Raw provider API requests or arbitrary endpoint construction.
-- Default cross-account search or default multi-account write operations.
-- Storing OAuth secrets, raw provider responses, or mailbox secrets in tracked
-  files, logs, fixtures, tests, or tool output.
-- Treating mocks, generated previews, or dry-runs as proof that live providers
-  were validated.
+## Current Work And Resource-Warning Coverage
 
-## Current Target Behavior
+This section covers both the current `RESOURCE_WARNING.md` and the previous resource-warning contents checked from git history.
 
-- `email_search` and `email_get_message` accept a mailbox selector in
-  `account`: a string listed in `accountSelectorRules`, or a sentence
-  containing one configured account rule. `accountId` is a stable machine
-  identifier and output field, not a selector rule. `address` and
-  `displayName` are metadata only and do not participate in selector matching.
-  Legacy `alias` config is accepted only as a compatibility source for
-  `accountId`; it does not participate in selector matching. `accountNames` is
-  intentionally ignored by selector matching in this version so it can be
-  reused later.
-- Target account matching design is documented in `中文规则.md`: rules and
-  search text are normalized and compiled into symbol sequences containing
-  tokens plus explicit `space`, `punctuation_splitter`, and `script_boundary`
-  markers. A swappable sequence-matcher strategy checks whether each complete
-  rule sequence appears contiguously in the search sequence. The match result
-  is grouped by account; multiple rules for one account are okay, while
-  multiple distinct accounts fail closed.
-- The design does not use AI semantic matching, hidden suffix lists,
-  configurable ignored tokens, Chinese word segmentation, English meaning
-  judgments, or score-based ranking.
-- Ambiguous mailbox selectors fail closed and ask for a more exact mailbox
-  identity.
-- Search requires an explicit `purpose`; cross-account search fails closed
-  unless `policy.allowAllAccountsSearch` is explicitly true.
-- Message reads prefer metadata, headers, and snippets. Body reads are
-  explicit, account-scoped, and message-id-scoped.
-- Write actions require explicit account selection, explicit target ids, a
-  purpose, and policy allowlist approval. They support dry-run and
-  requires-confirmation behavior before state changes.
-- Forbidden actions (send, delete, trash, forward, reply, replyAll, raw
-  requests) do not exist as MCP tools, CLI commands, provider operations, or
-  raw passthrough escape hatches.
-- Every action (read or write) is recorded in the audit trail with timestamp,
-  action, account, purpose, target ids, and outcome. Audit records never
-  contain secrets or full message bodies.
+- DEFER - Provider write semantics: Microsoft Graph `reply` / `replyAll` / `forward` accepts connector-level `cc`, but provider `ccRecipients` handling or explicit rejection remains deferred. Gmail reply/reply-all is grounded and covered offline; Gmail forward remains fail-closed and unadvertised until full forwarded MIME reconstruction is accepted and implemented.
+- DEFER - Live Gmail / Microsoft Graph write validation remains unrun. Offline unit and mock tests do not prove real OAuth-backed send/trash/permanent-delete/reply/replyAll/forward provider behavior; closing this requires explicit test accounts, scopes, target messages/recipients, rollback planning, and destructive-action approval where applicable.
+- DEFER - Public account/status policy preview remains a product/API decision, not an execution-safety drift. `email_accounts_list` exposes provider adapter capability; actual execution still goes through Emergency Stop, per-account permissions, confirmation, scope, and provider gates.
+- OPEN - Audit persistence location, retention, format, append-only guarantees, and audit write-failure strategy remain undecided. Current audit trail is in-memory only.
+- CAVEAT - Provider live edge cases remain unvalidated, especially Gmail label and Microsoft Graph folder differences. This is covered by the live-provider validation caveat, not a current local-code repair task.
+- PRODUCT UX DECISION - Draft deletion still uses boolean `--confirm`, not challenge-response. This is not a current safety blocker; if richer destructive-action CLI confirmation is accepted later, handle it as a UX/API change.
+- CAVEAT - Redaction covers obvious tokens, secrets, API keys, and verification codes, but does not claim perfect detection. This is a best-effort safety boundary, not a current accepted redaction-expansion task.
+- ARCH - Runtime/config boundaries remain broad: config parsing, permissions resolution, secure-store I/O, synchronous I/O, `spawnSync`, and `EMAIL_CONNECTOR_TEST` test switching should eventually split into pure parse/normalize, runtime resolve, admin command, and injected test/storage adapters.
+- ARCH - Action/provider contracts still lack one source of truth across `ACTIONS`, scope maps, core methods, pending executor, MCP routes/schemas, CLI dispatch/help, provider methods, and `providerSupportedActions()`; long term this should become an action registry / provider manifest with consistency tests.
+- ARCH - Runtime pipeline, shared input/output models, public/internal output boundaries, and result envelopes remain uneven across reads, writes, and confirm paths; future work should unify account resolution, purpose, Emergency Stop, permissions, scope, dry-run/pending, provider calls, audit, warnings, `auditId`, and error fields.
+- ARCH - Connector/server lifecycle remains under-specified: audit and pending actions are module-level globals, MCP typically creates connectors per call, and provider cache is connector-instance state. Decide per-connector, per-server, or explicit shared lifecycle and cache boundaries before changing persistence or server behavior.
+- ARCH - Composite actions and bulk operations need clearer partial result, per-step/per-target audit, and failure semantics.
+- ARCH - `src/core.mjs`, `src/mcp-server.mjs`, `src/cli.mjs`, and `test/run-tests.mjs` remain large and should be split naturally as action registry, runtime pipeline, surface adapters, schemas, pending executor, and audit adapter boundaries harden.
+- CLOSED / MERGED - Former `RESOURCE_WARNING.md` items about `permissions.mjs` empty warning arrays, warning output split, `_warnings`, MCP warning schema drift, pending confirmation binding/hash/audit, Gmail reply/reply-all grounding, Gmail forward advertising, `connectorWithAccounts()` auto permissions, internal-only export narrowing, and the old granular architecture list are covered by Closed State or by the active ARCH bullets above.
+- DEFERRED IDEAS - Attachment download, background inbox monitoring/digests, multi-person contribution process, persistent audit storage, richer confirmation UX, per-account review/deletion-candidate label config, live granted-scope verification, and provider 401/403 normalization remain deferred unless explicitly accepted later.
 
-## Implemented Capability Map
+## Validation
 
-| Area | Capability | Status |
-| --- | --- | --- |
-| Account | list configured account IDs, health check, hide secrets | Implemented |
-| Search | per-account search, purpose required, cross-account fail-closed | Implemented |
-| Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
-| High-risk protection | forbid send/delete/trash/raw, allowlist writes, audit log | Implemented |
-| Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented |
-| Labels / folders | list, create, move messages, remove from inbox without delete | Implemented |
-| Message organization | mark read/unread, star/unstar, archive, move to review/deletion-candidate | Implemented |
-| Drafts | create, list/read, replace, confirm-gated delete | Implemented |
+Minimum check before reporting implementation complete: `npm run validate`.
 
-## Architecture / Design Notes
+Latest observed evidence: `test/run-tests.mjs` declares 146 tests; `npm run validate` passed all 146 tests; Emergency Stop / audit-list targeted validation passed 12 related tests; latest real Keychain smoke passed for dummy OAuth client-secret and refresh-token refs; offline demo smoke passed with `node ./bin/email-connector.mjs search --config ./config/demo.accounts.json --account demo --query contract --purpose "Find the latest project-related mail."`.
 
-- `accountId` is the safe stable config identifier used for provider routing,
-  audit records, outputs, and recommended secret reference names.
-- User-facing calls use only configured selector rules. `address`,
-  `displayName`, legacy `alias`, `accountId`, and `accountNames` do not become
-  implicit selector rules.
-- `accountSelectorRules` are explicit account rules supplied by the operator. Rule
-  tokenization represents boundaries as explicit symbols: `MeeBoss Internal`
-  becomes `meeboss + space + internal`, `bluorion.com` becomes
-  `bluorion + punctuation_splitter + com`, `BU大学` becomes
-  `bu + script_boundary + 大学`, and continuous CJK text such as `波士顿大学`
-  remains one token.
-- `src/sequence-matcher.mjs` defines the matcher strategy interface. Default
-  runtime matching uses KMP, but the connector can inject another strategy such
-  as the included naive sequence matcher.
-- Action registry: `src/policy.mjs` defines `ACTIONS` (all named actions) and
-  `FORBIDDEN_ACTIONS` (permanently blocked). Write actions must appear in
-  `writeAllowlist` to execute.
-- Action dispatch: `src/actions.mjs` wraps every action with policy gate
-  (allowlist, forbidden, dryRun, confirmation) and audit recording.
-- Audit: `src/audit.mjs` provides an in-memory trail with timestamp, action,
-  account, purpose, target ids, dry-run/confirmation, and outcome.
-- MCP and CLI surfaces are derived from named connector capabilities, not from
-  provider API clients.
-- Provider adapters expose only explicit connector methods. No generic Gmail
-  or Graph request helper exists.
-- Provider-specific behavior differs between Gmail (labels, modify with
-  addLabelIds/removeLabelIds) and Microsoft Graph (folders, move, PATCH
-  properties). The connector abstracts this into a common interface.
+Coverage includes selector/tokenizer behavior, permission resolution, test helper missing-permissions preservation, configured-scope preflight, pending confirmations, dry-run, audit, MCP descriptors, warnings schema and shared warning generation, global permissions repair write-failure warning behavior, account permissions secure-store write-failure behavior, Gmail setup account-selector defaults and first-run/config safety, high-risk confirmation binding, pending plan hash safety, confirm-time raw payload hash verification, confirm-time accountId/provider lookup boundaries, confirm failure audit action naming, Gmail reply/reply-all source metadata semantics and Gmail forward fail-closed behavior, reply-all absent-provider-method no-fallback behavior, cc/bcc exposure prevention, pendingActionId entropy, selected confirm-time scope/config-ref audit paths, audit truncation metadata, and static scope mapping completeness.
 
-## Decisions
-
-- 2026-05-28: User accepted expanding beyond read-only into labels/folders,
-  message organization, and drafts, with send/delete/trash/raw permanently
-  forbidden.
-- 2026-05-28: Implementation completed with policy/audit layer, mock provider
-  with full in-memory state, Gmail and Graph provider API stubs, MCP tool
-  surface, and CLI commands. All features validated offline with 55 tests.
-- 2026-05-29: Earlier safe-suffix account matching designs were rejected as
-  hidden special logic.
-- 2026-05-29: User accepted the updated three-layer matching design documented
-  in `中文规则.md`: rule tokenizer/sanitizer, search_text tokenizer/sanitizer,
-  and account-level matcher.
-- 2026-05-29: The three-layer matching design is implemented with tokenizer
-  logic in `src/config.mjs` and a swappable sequence-matcher strategy in
-  `src/sequence-matcher.mjs`. Default matching uses KMP; tests also cover the
-  injected naive matcher.
-- 2026-05-29: The stable machine identifier field is renamed to `accountId`.
-  Legacy `alias` config is accepted only for compatibility and does not
-  participate in account selector matching. Conflicting `accountId` and
-  `alias` values fail closed.
-- 2026-05-29: The explicit selector-rule field is renamed to
-  `accountSelectorRules`. `accountNames` no longer participates in selector
-  matching and is left unused for possible future semantics.
-- 2026-05-29: `address` and `displayName` were removed from compiled selector
-  rules. Only `accountSelectorRules` participates in selector matching.
-
-## Current Work
-
-- No open implementation task in this area. Use `npm run test:samples` for the
-  pre-set tokenizer/matcher sample cases and `npm run validate` for full
-  regression coverage.
-
-## Risks And Open Questions
-
-- Live Gmail and Microsoft Graph write operations have not been validated with
-  real OAuth setup. Provider adapter code follows documented APIs but live
-  testing remains pending.
-- Audit log is in-memory only. Storage location, retention, format, and
-  append-only guarantees are not yet decided for production use.
-- Confirmation UX for MCP and CLI calls uses simple `confirm=true` flag rather
-  than interactive prompts.
-- Draft deletion is confirm-gated but the confirmation is a boolean flag, not a
-  challenge-response.
-- Redaction covers obvious tokens, secrets, API keys, and verification codes
-  but does not claim perfect detection.
-- Operator config for review and deletion-candidate labels defaults to "Review"
-  and "Deletion Candidate" but may need per-account customization.
-- Gmail labels and Microsoft Graph folders have different semantics; the
-  connector abstracts them but edge cases may surface in live use.
-
-## Test Matrix
-
-Minimum checks:
-
-- `npm run validate`
-
-Current tests (64):
-
-- 31 account/read selector and tokenizer tests: config normalization, account
-  selectors, sentence selectors, tokenizer samples, swappable matcher strategy,
-  account-level fail-closed, legacy-alias non-matching, accountId/alias
-  conflict rejection in config and setup, accountNames ignored as a selector
-  field, address/displayName non-matching, search/get message, MCP
-  initialize/list/call, sanitization, Gmail setup.
-- 4 labels/folders: list, create, duplicate, move, remove inbox, allowlist
-  enforcement.
-- 9 organization: mark read/unread, star/unstar, archive, move to review,
-  move to deletion candidate, allowlist enforcement.
-- 7 drafts: create, list, get, replace, delete, confirm gate, allowlist
-  enforcement.
-- 3 policy: forbidden actions list, dry-run, requiresConfirmation.
-- 4 audit: record creation, multiple actions, health count, secret-free.
-- 6 MCP: all expected tools listed, read-only annotations, write annotations,
-  destructive annotation, labels call, audit call.
-
-One-click sample suite:
-
-- `npm run test:samples` runs only the pre-set `[samples]` tokenizer/matcher
-  cases from `test/run-tests.mjs`.
-
-Future checks:
-
-- Live Gmail/Microsoft Graph smoke test for write operations when real OAuth
-  setup is in scope.
-- Negative MCP manifest and CLI tests proving forbidden actions are absent at
-  every layer (partially covered: tool list test confirms absent names).
-- Redaction tests for additional secret patterns as they emerge.
-
-## Release / Packaging Notes
-
-- Unknown / not decided yet.
-
-## Deferred Ideas
-
-These ideas are not current scope. Keep them here so they are not rediscovered
-as if they were new.
-
-- Attachment download.
-- Background inbox monitoring or recurring digests.
-- Multi-person/open-source contribution process.
-- Persistent audit log storage (file, database, or append-only log).
-- Interactive confirmation UX beyond boolean flags.
-- Per-account review/deletion-candidate label configuration.
+Caveat: no live Gmail OAuth consent/token exchange, live Gmail provider call, Microsoft Graph provider call, or real mailbox operation was run.

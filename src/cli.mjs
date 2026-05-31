@@ -2,6 +2,16 @@ import { createConnector } from "./core.mjs";
 import { toSafeError } from "./errors.mjs";
 import { runGmailSetup } from "./gmail-setup.mjs";
 import { startMcpServer } from "./mcp-server.mjs";
+import { loadConfig } from "./config.mjs";
+import {
+  permissionsShow,
+  permissionsEvaluate,
+  permissionsSet,
+  permissionsUnset,
+  permissionsReset,
+  permissionsRepair,
+  promoteToSecureStore,
+} from "./permissions-cli.mjs";
 
 export async function runCli(argv) {
   const [command, ...rest] = argv;
@@ -17,12 +27,47 @@ export async function runCli(argv) {
     return;
   }
 
+  // Permissions admin CLI — handle before parseArgs rejects positional args
+  if (command === "permissions") {
+    await handlePermissions(rest);
+    return;
+  }
+
+  // Emergency Stop — handle before parseArgs rejects positional args
+  if (command === "emergency-stop") {
+    const sub = rest[0];
+    const reasonIdx = rest.indexOf("--reason");
+    const reason = reasonIdx >= 0 ? rest[reasonIdx + 1] : undefined;
+    const configIdx = rest.indexOf("--config");
+    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
+    const conn = createConnector({ configPath });
+    if (sub === "enable") {
+      printJson(conn.enableEmergencyStop({ reason, enabledBy: "cli" }));
+    } else if (sub === "disable") {
+      printJson(conn.disableEmergencyStop());
+    } else {
+      printJson(conn.connectorStatus());
+    }
+    return;
+  }
+
+  if (command === "status") {
+    const configIdx = rest.indexOf("--config");
+    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
+    const conn = createConnector({ configPath });
+    printJson(conn.connectorStatus());
+    return;
+  }
+
   const options = parseArgs(rest);
 
   if (command === "mcp") {
     await startMcpServer({ configPath: options.config });
     return;
   }
+
+  // Emergency Stop — handled above before parseArgs
+  // status — handled above before parseArgs
 
   const connector = createConnector({ configPath: options.config });
 
@@ -160,6 +205,38 @@ export async function runCli(argv) {
       printJson(connector.listAudit());
       return;
     }
+
+    // Send / trash / delete
+    if (command === "send") {
+      printJson(await connector.sendMessage({ account: options.account, to: options.to ? options.to.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
+    if (command === "reply") {
+      printJson(await connector.replyMessage({ account: options.account, messageId: options.messageId, threadId: options.threadId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
+    if (command === "reply-all") {
+      printJson(await connector.replyAllMessage({ account: options.account, messageId: options.messageId, threadId: options.threadId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
+    if (command === "forward") {
+      printJson(await connector.forwardMessage({ account: options.account, messageId: options.messageId, to: options.to ? options.to.split(",") : [], cc: options.cc ? options.cc.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
+    if (command === "trash") {
+      printJson(await connector.trashMessage({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
+      return;
+    }
+    if (command === "delete-permanent") {
+      printJson(await connector.deletePermanently({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
+      return;
+    }
+
+    // Pending action confirmation
+    if (command === "confirm") {
+      printJson(await connector.confirmAndExecute(options.id));
+      return;
+    }
   } catch (error) {
     printJson({ ok: false, error: toSafeError(error) });
     process.exitCode = 1;
@@ -192,6 +269,61 @@ function parseArgs(argv) {
 
 function printJson(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function extractFlag(argv, flag) {
+  const idx = argv.indexOf(flag);
+  return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : undefined;
+}
+
+async function handlePermissions(argv) {
+  const sub = argv[0];
+  const configPath = extractFlag(argv, "--config");
+  const accountId = extractFlag(argv, "--accountId");
+  const address = extractFlag(argv, "--address");
+  const action = extractFlag(argv, "--action");
+  const allow = extractFlag(argv, "--allow");
+  const confirm = extractFlag(argv, "--confirm");
+  const deny = extractFlag(argv, "--deny");
+  const all = argv.includes("--all");
+  const global = argv.includes("--global");
+
+  const targetId = accountId || address;
+
+  try {
+    switch (sub) {
+      case "show": {
+        const config = loadConfig(configPath);
+        printJson(permissionsShow(config, { accountId: targetId, global }));
+        break;
+      }
+      case "evaluate": {
+        const config = loadConfig(configPath);
+        printJson(permissionsEvaluate(config, { accountId: targetId, action, all }));
+        break;
+      }
+      case "set":
+        printJson(permissionsSet(configPath, { accountId: targetId, allow, confirm, deny }));
+        break;
+      case "unset":
+        printJson(permissionsUnset(configPath, { accountId: targetId, allow, confirm, deny }));
+        break;
+      case "reset":
+        printJson(permissionsReset(configPath, { accountId: targetId }));
+        break;
+      case "repair":
+        printJson(permissionsRepair(configPath, { accountId: targetId }));
+        break;
+      case "promote-to-secure-store":
+        printJson(promoteToSecureStore(configPath));
+        break;
+      default:
+        printJson({ error: `Unknown permissions subcommand: ${sub}. Use show, evaluate, set, unset, reset, repair, or promote-to-secure-store.` });
+    }
+  } catch (error) {
+    console.error(`email-connector: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
 
 function printHelp() {
@@ -230,6 +362,22 @@ Drafts:
 
 Audit:
   email-connector audit [--config path]
+
+Send / Trash / Delete:
+  email-connector send --account mailbox --to emails --subject text --body text --purpose text [--config path]
+  email-connector reply --account mailbox --message-id id --to emails --body text --purpose text [--config path]
+  email-connector reply-all --account mailbox --message-id id --body text --purpose text [--config path]
+  email-connector forward --account mailbox --message-id id --to emails --body text --purpose text [--config path]
+  email-connector trash --account mailbox --message-ids ids --purpose text [--config path]
+  email-connector delete-permanent --account mailbox --message-ids ids --purpose text [--config path]
+
+Emergency Stop (admin CLI):
+  email-connector emergency-stop enable [--reason text] [--config path]
+  email-connector emergency-stop disable [--config path]
+  email-connector status [--config path]
+
+Pending confirmation:
+  email-connector confirm --id pendingActionId [--config path]
 
 Defaults:
   config path: EMAIL_CONNECTOR_CONFIG or ~/.email-connector/accounts.json

@@ -23,7 +23,7 @@ export function createGraphProvider(account, options = {}) {
       client_id: account.oauth.clientId,
       refresh_token: refreshToken,
       grant_type: "refresh_token",
-      scope: account.oauth.scope || "https://graph.microsoft.com/Mail.ReadWrite offline_access",
+      scope: account.oauth.scope || "https://graph.microsoft.com/Mail.Read offline_access",
     };
 
     if (account.oauth.clientSecretRef) {
@@ -189,21 +189,6 @@ export function createGraphProvider(account, options = {}) {
       return { ok: true };
     },
 
-    async getMessageMeta({ id }) {
-      const token = await accessToken();
-      const url = new URL(`${GRAPH_API}/messages/${encodeURIComponent(id)}`);
-      url.searchParams.set("$select", "isRead,categories,flag,parentFolderId");
-      const message = await fetchJson(url, token, {}, "GRAPH_MESSAGE_META_FAILED");
-      return {
-        isRead: message.isRead === true,
-        isStarred: message.flag?.flagStatus === "flagged",
-        isArchived: String(message.parentFolderId || "").toLowerCase() === "archive",
-        labels: message.parentFolderId
-          ? [{ id: message.parentFolderId, name: message.parentFolderId, type: "system" }]
-          : [],
-      };
-    },
-
     // ── Drafts ──────────────────────────────────────────────────────────
 
     async createDraft({ to, subject, body }) {
@@ -279,6 +264,76 @@ export function createGraphProvider(account, options = {}) {
       const url = new URL(`${GRAPH_API}/messages/${encodeURIComponent(id)}`);
       await fetchJson(url, token, {}, "GRAPH_DRAFT_DELETE_FAILED", { method: "DELETE" });
       return { ok: true };
+    },
+
+    // ── Send ───────────────────────────────────────────────────────
+
+    async sendMessage({ to, cc, bcc, subject, body }) {
+      const token = await accessToken();
+      const message = {
+        message: {
+          subject,
+          body: { contentType: "Text", content: body || "" },
+          toRecipients: (to || []).map((addr) => ({ emailAddress: { address: addr } })),
+          ccRecipients: (cc || []).map((addr) => ({ emailAddress: { address: addr } })),
+          bccRecipients: (bcc || []).map((addr) => ({ emailAddress: { address: addr } })),
+        },
+      };
+      const response = await fetchJson(
+        new URL(`${GRAPH_API}/sendMail`),
+        token,
+        {},
+        "GRAPH_SEND_FAILED",
+        { method: "POST", body: JSON.stringify(message), headers: { "content-type": "application/json" } },
+      );
+      return { ok: true };
+    },
+
+    async replyMessage({ threadId, messageId, to, cc, subject, body }) {
+      const token = await accessToken();
+      const msg = { message: { subject: `Re: ${subject || ""}`, body: { contentType: "Text", content: body || "" }, toRecipients: (to || []).map((a) => ({ emailAddress: { address: a } })) } };
+      await fetchJson(new URL(`${GRAPH_API}/messages/${encodeURIComponent(messageId)}/reply`), token, {}, "GRAPH_REPLY_FAILED", { method: "POST", body: JSON.stringify(msg), headers: { "content-type": "application/json" } });
+      return { ok: true };
+    },
+
+    async replyAllMessage({ messageId, to, cc, subject, body }) {
+      const token = await accessToken();
+      const msg = { message: { subject: `Re: ${subject || ""}`, body: { contentType: "Text", content: body || "" }, toRecipients: (to || []).map((a) => ({ emailAddress: { address: a } })) } };
+      await fetchJson(new URL(`${GRAPH_API}/messages/${encodeURIComponent(messageId)}/replyAll`), token, {}, "GRAPH_REPLY_ALL_FAILED", { method: "POST", body: JSON.stringify(msg), headers: { "content-type": "application/json" } });
+      return { ok: true };
+    },
+
+    async forwardMessage({ messageId, to, cc, subject, body }) {
+      const token = await accessToken();
+      const msg = { message: { subject: `Fwd: ${subject || ""}`, body: { contentType: "Text", content: body || "" }, toRecipients: (to || []).map((a) => ({ emailAddress: { address: a } })) } };
+      await fetchJson(new URL(`${GRAPH_API}/messages/${encodeURIComponent(messageId)}/forward`), token, {}, "GRAPH_FORWARD_FAILED", { method: "POST", body: JSON.stringify(msg), headers: { "content-type": "application/json" } });
+      return { ok: true };
+    },
+
+    // ── Trash / delete ────────────────────────────────────────────
+
+    async trashMessage({ id }) {
+      const token = await accessToken();
+      await fetchJson(
+        new URL(`${GRAPH_API}/messages/${encodeURIComponent(id)}/move`),
+        token,
+        {},
+        "GRAPH_TRASH_FAILED",
+        { method: "POST", body: JSON.stringify({ destinationId: "deleteditems" }), headers: { "content-type": "application/json" } },
+      );
+      return { ok: true, id };
+    },
+
+    async deletePermanent({ id }) {
+      const token = await accessToken();
+      await fetchJson(
+        new URL(`${GRAPH_API}/messages/${encodeURIComponent(id)}`),
+        token,
+        {},
+        "GRAPH_DELETE_FAILED",
+        { method: "DELETE" },
+      );
+      return { ok: true, id };
     },
   };
 }

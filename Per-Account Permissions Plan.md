@@ -1,6 +1,6 @@
 # Per-Account Permissions Design
 
-**状态： v5**
+**状态：设计参考。当前实现状态、验证数字和开放工作以 `PLAN.md` 为准。**
 
 ## 核心模型
 
@@ -10,7 +10,14 @@
 deny > confirm > allow > unset
 ```
 
-没有 `HARD_FORBIDDEN` 特殊层。
+权限模型只处理 connector 明确定义的 action。Emergency Stop 是唯一的独立总闸
+语义：它可以阻断所有 mailbox command，但不参与 `allow/confirm/deny` 计算。
+
+`send/delete/trash/reply/forward` 是 connector action，必须进入 per-account permissions，被 `deny/confirm/allow/unset`、dry-run、confirmation、audit、provider scope 和 provider capability check 一起管住。旧的 `writeAllowlist` 字段已经退役，不是当前有效权限模型。
+
+只有 `raw.request` 不属于 per-account permissions。它是裸 provider API 逃逸口：
+不暴露为 MCP tool、CLI command 或 provider passthrough，也不能通过 global 或
+account permissions 放开。
 
 **Global 是默认模板，不是父皇。** 账号可以选择继承，也可以选择不继承。不继承时
 global 的 allow/confirm/deny 全部不参与该账号的权限计算。
@@ -33,7 +40,7 @@ global 的 allow/confirm/deny 全部不参与该账号的权限计算。
 {
   "allowedActions": ["message.search", "message.get"],
   "confirmationRequired": ["draft.delete"],
-  "deniedActions": ["message.send"]
+  "deniedActions": ["message.archive"]
 }
 
 // 每账号
@@ -42,7 +49,7 @@ global 的 allow/confirm/deny 全部不参与该账号的权限计算。
     "accountId": "gmail_dev",
     "permissions": {
       "inheritGlobal": true,
-      "allowedActions": ["message.send"],
+      "allowedActions": ["label.create"],
       "confirmationRequired": [],
       "deniedActions": []
     }
@@ -72,9 +79,9 @@ message 说明"继承的全局权限为空"。
 
 ### 5. global permissions 缺字段
 
-逻辑 schema 缺字段或缺记录 → 合法。
+逻辑 schema 缺字段 → 合法，会补空数组。
 
-**First Run（secure-store record 不存在）**→ 自动创建空模板。
+**First Run（secure-store record 不存在）**→ 当前实现不自动写入 secure store；运行时使用空模板并标记为 `secureStore-missing`。需要显式通过权限管理命令或 promote/repair 流程创建持久记录。
 
 **已存在但缺字段** → 补空数组，输出 GLOBAL_PERMISSIONS_REPAIRED warning。
 
@@ -96,20 +103,25 @@ if effective == unset:
 
 | global | account | inheritGlobal | effective |
 |---|---|---|---|
-| deny send | allow send | true | **deny** |
-| deny send | allow send | false | **allow** ← 账号不继承，global deny 不参与 |
-| allow send | deny send | true | **deny** |
-| confirm send | allow send | true | **confirm** |
-| allow send | unset | true | **allow** |
-| allow send | unset | false | **deny** ← global allow 不继承 |
-| unset | allow send | true/false | **allow** |
+| deny archive | allow archive | true | **deny** |
+| deny archive | allow archive | false | **allow** ← 账号不继承，global deny 不参与 |
+| allow archive | deny archive | true | **deny** |
+| confirm archive | allow archive | true | **confirm** |
+| allow archive | unset | true | **allow** |
+| allow archive | unset | false | **deny** ← global allow 不继承 |
+| unset | allow archive | true/false | **allow** |
 
-### 7. `raw.request` 和永久禁止动作
+### 7. `raw.request` 不是权限规则
 
-**`raw.request` 不暴露为 connector command。** 不放在 global deny 里。
+**`raw.request` 不暴露为 connector command。** 不放在 global deny 里，也不放在
+account permissions 里。
 
-如果将来有永远不能放开的动作，单独加 `systemDeniedActions`，
-不要塞进 global permissions——因为 `inheritGlobal: false` 可以绕过。
+`message.send`、`message.delete`、`message.trash`、`message.reply`、
+`message.replyAll`、`message.forward` 是 connector action，不是 raw provider
+request。它们应该被权限配置管理，而不是被排除在 per-account permissions 之外。
+
+如果调用路径误传 `raw.request`，runtime 应该直接拒绝。这是防御性兜底，不引入
+新的权限模型术语，也不影响其他 connector action 进入权限模型。
 
 ## 权限存储
 
@@ -137,7 +149,7 @@ permissionsRef 缺失 → 读 local file → 每次 command 输出 INSECURE_LOCA
 Global permissions 和 Emergency Stop 强制存 secure store。
 账号权限可临时使用 local file（vibe coding），但每次 command 必须 warning。
 
-Emergency Stop 记录**不参与启动自动修复**（见下节）。
+Emergency Stop 的损坏记录**不参与启动自动修复**；缺失记录按下节 First Run 流程创建 disabled 记录，写入失败时 fail closed。
 
 ## 执行流程
 
@@ -157,8 +169,8 @@ command
   "ok": false,
   "errorCode": "PROVIDER_SCOPE_MISSING",
   "accountId": "gmail_dev",
-  "action": "message.send",
-  "message": "This account allows message.send, but the OAuth token does not include the required provider scope."
+  "action": "label.create",
+  "message": "This account allows label.create, but the OAuth token does not include the required provider scope."
 }
 ```
 
@@ -174,7 +186,7 @@ emergencyStop > permission deny > permission confirm > permission allow > unset 
 ```
 
 开启后**所有 mailbox command** 直接返回 CONNECTOR_EMERGENCY_STOP，不过 account resolver。
-唯一允许绕过的 MCP tool：`email_connector_status`、`email_emergency_stop_enable`。
+明确允许绕过的 MCP tool：`email_connector_status`、`email_emergency_stop_enable`、诊断端点 `email_audit_list`。`email_audit_list` 在 Emergency Stop 开启后仍可读取审计记录，这是已接受的诊断绕过设计；当前完成态见 `PLAN.md`。
 
 **`email_connector_status` 在 Emergency Stop 损坏时也必须能运行。**
 它不修、不关 Emergency Stop，只报告状态（含 invalid/unreadable），
@@ -280,23 +292,63 @@ inheritGlobal: false = 子文件夹关闭继承
 ```
 # 账号显式 deny
 decisionSources: ["account"]
-message: "This account explicitly denies message.send."
+message: "This account explicitly denies message.archive."
 
 # global 和 account 都 deny（双来源）
 decisionSources: ["global", "account"]
-message: "Both global and account permissions deny message.send."
+message: "Both global and account permissions deny message.archive."
 
 # 继承 global 但 global 没配
 decisionSources: ["defaultUnset"]
-message: "This account inherits global permissions, but message.send is not configured. Unset actions are denied by default."
+message: "This account inherits global permissions, but message.archive is not configured. Unset actions are denied by default."
 ```
 
 ### CONFIRMATION_REQUIRED
 
 确认不是拒绝。需要返回 plan 和 pendingActionId，等二次确认。
 
-**pendingActionId 必须绑定不可篡改的操作内容：** accountId、action、targetIds、
-recipient/to/cc/bcc、subject/body hash、createdAt、expiresAt、purpose。
+**pendingActionId 必须绑定不可篡改的操作内容，但绑定层和执行层要分开。**
+
+`boundContent` 是可展示、可审计的确认绑定层。它只能包含安全元数据和 hash：
+
+- `accountId`
+- `action`
+- `targetIds`
+- `recipientHash` / `toHash` / `ccHash` / `bccHash`
+- `subjectHash`
+- `bodyHash`
+- `createdAt`
+- `expiresAt`
+- `purpose`
+
+`boundContent` 可以返回给 MCP/CLI、放进 `plan`、写入 audit，或用于确认时的
+不可篡改校验。它不能包含 draft subject/body/recipient 原文，也不能包含任何仅为
+provider 执行所需的敏感原始参数。
+
+`executionPayload` 是私有执行层。它保存 provider 真正执行动作所需的原文参数，
+例如 `to`、`cc`、`bcc`、`subject`、`body`。它必须满足：
+
+- 只存在当前进程内存中；
+- 不返回给 MCP/CLI；
+- 不进入 `plan`、`safeDetails`、audit、日志、fixture、配置文件；
+- 不写入 pending-action 持久化存储；
+- TTL 到期删除；
+- confirm 成功、confirm 失败、取消、过期、进程退出后删除；
+- single-use，一次确认流程结束后不能再次使用。
+
+Hash 只做完整性绑定，不做保密。`bodyHash` 可以证明“确认时绑定的是同一份
+body”，但不能还原 body。因此如果 confirm API 只接收 `pendingActionId`，connector
+必须短暂保存 `executionPayload`，否则无法调用 `provider.createDraft({ to,
+subject, body })`。如果不想保存原文，confirm API 就必须重新提交完整原文，并和
+`boundContent` 里的 hash 比对后再执行。
+
+如果以后 pending action 要持久化到文件、数据库或 secure store，必须二选一：
+
+- `executionPayload` 不持久化，confirm 时重新提交原文并校验 hash；
+- 或者新增单独的 encrypted-at-rest 设计：使用 Keychain/KMS 类 secure store 保护
+  wrapping key 或 data key，用 authenticated metadata 绑定 `accountId`、`action`、
+  `pendingActionId`、hash、`expiresAt` 等上下文。
+
 **single-use**：确认后立即失效，不能重复使用。
 **过期即失效**：超过 expiresAt 的 pendingActionId 作废。
 
@@ -308,8 +360,10 @@ confirm pending action
 → account still valid
 → permission resolver again
 → provider scope/capability check again
-→ pendingActionId bound content match
+→ pendingActionId boundContent hash/metadata match
+→ load private executionPayload
 → execute
+→ destroy executionPayload and pending action
 ```
 
 **确认命令：** `email_pending_action_confirm(pendingActionId)`。
@@ -325,8 +379,36 @@ confirm pending action
 | `effectiveDecision` | CONFIRM |
 | `decisionSources` | `["account"]` / `["global"]` |
 | `pendingActionId` | 待确认的操作 ID（绑定操作内容） |
-| `plan` | { action, accountId, targetIds, ... } |
+| `plan` | { action, accountId, targetIds, hashes, ... }，只含安全元数据和 hash，不含 raw body/subject/recipient |
 | `message` | 人类可读原因 |
+
+## 当前状态边界
+
+本文件不维护实现进度、测试数量或未闭环清单。当前完成态、验证证据和开放工作以 `PLAN.md` 为准。
+
+### Emergency Stop
+
+当前代码在 secure-store 写入之后才记录 enable/disable audit；写失败记录
+error outcome，不再预先写 success。CLI 传入的 `enabledBy: "cli"` 会进入
+Emergency Stop 状态和 audit actor。Keychain 写入使用 `add-generic-password -U`，
+不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。Emergency Stop 测试走 memory-isolated controller；最新验证数字见 `PLAN.md`。
+
+### Scope check 当前边界
+
+Provider scope check 当前只做 **configured-scope preflight**，也就是读取账号配置
+里的 `oauth.scope` 判断配置上是否明显缺少所需 scope。它不尝试证明 live access
+token 当前实际授予了哪些 scope。
+
+这是当前接受的边界，不作为当前未闭环项追修。原因是现有三层诊断已经足够自用：
+
+1. connector 本地权限拒绝：`PERMISSION_DENIED` / `CONFIRMATION_REQUIRED` /
+   `ACTION_FORBIDDEN` / `CONFIG_ERROR`
+2. 配置态 provider scope 明显不足：`PROVIDER_SCOPE_MISSING`
+3. provider 真调用失败：`GMAIL_*` / `GRAPH_*` / `OAUTH_REFRESH_FAILED`
+
+Live granted-scope verification 和 provider 401/403 错误归一化是 deferred idea，
+不是当前实现目标。文档和状态报告不能把 configured-scope preflight 写成
+"actual granted-scope verification"。
 
 ### CONFIG_ERROR
 
@@ -352,7 +434,7 @@ email_connector_status                 ← 只读状态
 ```
 email-connector permissions show --accountId <id>
 email-connector permissions show --global
-email-connector permissions evaluate --accountId <id> [--action message.send]
+email-connector permissions evaluate --accountId <id> [--action message.archive]
 email-connector permissions evaluate --all
 email-connector permissions set --accountId <id> --allow ... --confirm ... --deny ...    ← 加入列表
 email-connector permissions unset --accountId <id> --allow ... --confirm ... --deny ...  ← 从列表移除
@@ -412,7 +494,7 @@ Manager，生成唯一 service 名（如 `email-connector.permissions.account.<a
 
 ## 不做
 
-- 不做 HARD_FORBIDDEN 特殊层
+- 不把 `raw.request` 建模成 permissions 里可配置的规则
 - global deny 不强制压倒关闭继承的账号
 - 不暴露 permissions write 为 MCP tool
 - 不做隐式继承；只有显式写入 `inheritGlobal: true` 才继承 global
@@ -421,18 +503,11 @@ Manager，生成唯一 service 名（如 `email-connector.permissions.account.<a
 - permissionsRef 失败不 fallback 到 inline
 - Emergency Stop 损坏不自动修复
 
-### `delete` 拆分
-
-- `message.trash` — 移到垃圾箱
-- `message.deletePermanent` — 永久删除
-
-第一版只实现 `message.trash`。
-
 ### 动作命名规范
 
-所有 action 使用 canonical ID 格式：`域.动词`，如 `message.send`、`draft.delete`。
-CLI 可接受短别名（如 `send`），但内部必须规范化。
+所有 action 使用 canonical ID 格式：`域.动词`，如 `label.create`、`draft.delete`。
+CLI 可接受短别名（如 `archive`），但内部必须规范化。
 
-## 待决定
+## 未闭环
 
-1. `email_send` / `email_trash` 等 MCP tool 和 provider 实现时机。
+本文件不再维护未闭环清单。Live validation、Microsoft Graph provider 参数处理、audit persistence 和其它产品/架构 open work 见 `PLAN.md` 与 `RESOURCE_WARNING.md`。

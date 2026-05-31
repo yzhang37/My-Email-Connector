@@ -110,10 +110,6 @@ export function createMockProvider(account, options = {}) {
       return { ok: true };
     },
 
-    async getMessageMeta({ id }) {
-      return state.getMessageMeta(id);
-    },
-
     // ── Drafts ──────────────────────────────────────────────────────────
 
     async createDraft({ to, subject, body }) {
@@ -144,6 +140,49 @@ export function createMockProvider(account, options = {}) {
     async deleteDraft({ id }) {
       state.deleteDraft(id);
       return { ok: true };
+    },
+
+    // ── Send / trash ────────────────────────────────────────────────
+
+    async sendMessage({ to, cc, bcc, subject, body }) {
+      const id = `mock-sent-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, to, cc, bcc, subject, body });
+      return { ok: true, messageId: id };
+    },
+
+    async replyMessage({ threadId, messageId, to, cc, subject, body }) {
+      const id = `mock-reply-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, threadId, messageId, to, cc, subject, body, type: "reply" });
+      return { ok: true, messageId: id };
+    },
+
+    async replyAllMessage({ threadId, messageId, to, cc, subject, body }) {
+      const id = `mock-replyall-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, threadId, messageId, to, cc, subject, body, type: "replyAll" });
+      return { ok: true, messageId: id };
+    },
+
+    async forwardMessage({ messageId, to, cc, subject, body }) {
+      const id = `mock-fwd-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, messageId, to, cc, subject, body, type: "forward" });
+      return { ok: true, messageId: id };
+    },
+
+    async trashMessage({ id }) {
+      state.trashed = state.trashed || new Set();
+      state.trashed.add(id);
+      state.removeFromInbox(id);
+      return { ok: true, id };
+    },
+
+    async deletePermanent({ id }) {
+      state.permanentlyDeleted = state.permanentlyDeleted || new Set();
+      state.permanentlyDeleted.add(id);
+      return { ok: true, id };
     },
   };
 }

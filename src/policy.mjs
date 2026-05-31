@@ -1,4 +1,11 @@
 import { ConnectorError } from "./errors.mjs";
+import {
+  normalizeGlobalPermissions,
+  normalizePermissions,
+  checkActionPermission,
+  explainPermissionDenial,
+} from "./permissions.mjs";
+import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
 
 // ── Action registry ────────────────────────────────────────────────────────
 
@@ -24,16 +31,22 @@ export const ACTIONS = Object.freeze({
   DRAFT_GET: "draft.get",
   DRAFT_REPLACE: "draft.replace",
   DRAFT_DELETE: "draft.delete",
+
+  // Send / reply / forward
+  MESSAGE_SEND: "message.send",
+  MESSAGE_REPLY: "message.reply",
+  MESSAGE_REPLY_ALL: "message.replyAll",
+  MESSAGE_FORWARD: "message.forward",
+
+  // Delete / trash
+  MESSAGE_TRASH: "message.trash",
+  MESSAGE_DELETE_PERMANENT: "message.deletePermanent",
 });
 
-// These actions are permanently forbidden — no allowlist override.
+// Only raw.request is permanently forbidden — it's a raw provider API escape hatch.
+// send/delete/trash/reply/forward are normal connector actions governed by
+// the per-account permission model (deny > confirm > allow > unset).
 export const FORBIDDEN_ACTIONS = Object.freeze([
-  "message.send",
-  "message.delete",
-  "message.trash",
-  "message.forward",
-  "message.reply",
-  "message.replyAll",
   "raw.request",
 ]);
 
@@ -47,21 +60,82 @@ export const DEFAULT_POLICY = Object.freeze({
   allowAllAccountsSearch: false,
   requirePurpose: true,
 
-  // Write safety
-  writeAllowlist: [],
-  requiresConfirmation: false,
   dryRun: false,
+
+  // Global permissions template
+  permissions: Object.freeze({
+    allowedActions: [],
+    confirmationRequired: [],
+    deniedActions: [],
+  }),
 
   // Organization config
   reviewLabel: "Review",
   deletionCandidateLabel: "Deletion Candidate",
 });
 
-export function mergePolicy(policy = {}) {
-  return {
+export function mergePolicy(policy = {}, options = {}) {
+  const merged = {
     ...DEFAULT_POLICY,
     ...policy,
   };
+  const readStore = options.readSecureStore || readSecureStore;
+  const writeStore = options.writeSecureStore || writeSecureStore;
+
+  // Global permissions: mandatory secure store in normal runtime; memory in tests.
+  const defaultRef = process.env.EMAIL_CONNECTOR_TEST || options.skipSecureStore ? {
+    type: "memory",
+  } : {
+    type: "macos-keychain",
+    service: "email-connector.permissions.global",
+    account: "global",
+  };
+  const ref = policy.permissionsRef || defaultRef;
+
+  if (ref.type === "memory" || ref.type === "test-no-secure-store") {
+    merged.permissions = normalizeGlobalPermissions(merged.permissions);
+    merged._permissionsSource = "memory";
+    return merged;
+  }
+
+  if (ref.type === "macos-keychain") {
+    const result = readStore(ref.service, ref.account);
+    if (result.ok) {
+      merged.permissions = normalizeGlobalPermissions(result.data);
+      merged._permissionsSource = "secureStore";
+      // Warn if records had missing fields (repaired silently)
+      if (!Array.isArray(result.data.allowedActions) || !Array.isArray(result.data.confirmationRequired) || !Array.isArray(result.data.deniedActions)) {
+        // Write repaired record back to secure store.
+        let writeOk = false;
+        if (!options.skipRepairWrite && (!process.env.EMAIL_CONNECTOR_TEST || options.writeSecureStore)) {
+          writeOk = writeStore(ref.service, ref.account, merged.permissions).ok;
+        }
+        merged.globalRepairWarning = {
+          code: "GLOBAL_PERMISSIONS_REPAIRED",
+          writtenToSecureStore: writeOk,
+          message: writeOk
+            ? "Global permissions record had missing fields and was repaired. The repaired record has been written back to secure store."
+            : "Global permissions record had missing fields and was repaired in-memory. The repaired record could NOT be written back to secure store.",
+        };
+      }
+    } else if (result.error === "NOT_FOUND") {
+      // Global permissions record not found. Use empty template in-memory.
+      // Create the record explicitly via permissions admin commands or promote-to-secure-store.
+      const empty = { allowedActions: [], confirmationRequired: [], deniedActions: [] };
+      merged.permissions = normalizeGlobalPermissions(empty);
+      merged._permissionsSource = "secureStore-missing";
+    } else {
+      // Corrupt / unreadable → fail closed.
+      merged.permissions = normalizeGlobalPermissions({});
+      merged._permissionsSource = "secureStore-broken";
+    }
+  } else {
+    // Unknown permissionsRef type → fail closed.
+    merged.permissions = normalizeGlobalPermissions({});
+    merged._permissionsSource = "secureStore-broken";
+  }
+
+  return merged;
 }
 
 // ── Read guards ────────────────────────────────────────────────────────────
@@ -112,8 +186,16 @@ export function assertExplicitAccount({ account, all }, config) {
 
 // ── Write guards ───────────────────────────────────────────────────────────
 
-export function assertWriteAllowed(action, policy) {
-  // Forbidden actions are never allowed.
+export function assertWriteAllowed(action, policy, accountPermissions) {
+  // Global permissionsRef broken → fail all actions.
+  if (policy._permissionsSource === "secureStore-broken") {
+    throw new ConnectorError(
+      "Global permissionsRef is set but the secure store record cannot be read. Repair global permissions.",
+      { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
+    );
+  }
+
+  // Always block actions that don't exist as commands (send, delete, raw, etc.).
   if (FORBIDDEN_ACTIONS.includes(action)) {
     throw new ConnectorError(
       `Action "${action}" is permanently forbidden by connector safety policy.`,
@@ -121,35 +203,61 @@ export function assertWriteAllowed(action, policy) {
     );
   }
 
-  // Read-oriented actions are always allowed (they go through existing guards).
-  const readActions = new Set([
-    ACTIONS.LABELS_LIST,
-    ACTIONS.DRAFT_LIST,
-    ACTIONS.DRAFT_GET,
-  ]);
-  if (readActions.has(action)) {
+  // If account has explicit permissions, ALL actions (including reads) go through the permission model.
+  if (accountPermissions) {
+    const result = checkActionPermission(
+      action,
+      policy.permissions,
+      accountPermissions,
+    );
+
+    if (result.decision === "ERROR") {
+      throw new ConnectorError(result.errorMessage, {
+        code: "CONFIG_ERROR",
+        safeDetails: { action },
+      });
+    }
+
+    if (result.decision === "DENY") {
+      throw new ConnectorError(
+        explainPermissionDenial(action, "", result).message,
+        {
+          code: "PERMISSION_DENIED",
+          safeDetails: {
+            action,
+            decisionSources: result.decisionSources,
+            matchedPermissionRules: result.matchedRules,
+          },
+        },
+      );
+    }
+
+    if (result.decision === "CONFIRM") {
+      throw new ConnectorError(
+        `Action "${action}" requires confirmation.`,
+        {
+          code: "CONFIRMATION_REQUIRED",
+          safeDetails: {
+            action,
+            decisionSources: result.decisionSources,
+          },
+        },
+      );
+    }
+
+    // ALLOW — proceed.
     return;
   }
 
-  // Write actions must be in the allowlist.
-  const allowlist = policy.writeAllowlist || [];
-  if (!allowlist.includes(action)) {
-    throw new ConnectorError(
-      `Action "${action}" is not allowed by current policy. Add it to writeAllowlist to enable.`,
-      { code: "ACTION_NOT_ALLOWED", safeDetails: { action } },
-    );
-  }
+  // No account permissions configured → CONFIG_ERROR.
+  throw new ConnectorError(
+    "This account has no permissions configured. Every account must have a permissions field or permissionsRef.",
+    { code: "CONFIG_ERROR", safeDetails: { action } },
+  );
 }
 
 export function isReadAction(action) {
   return [ACTIONS.LABELS_LIST, ACTIONS.DRAFT_LIST, ACTIONS.DRAFT_GET].includes(action);
-}
-
-export function requiresConfirmation(action, policy) {
-  if (isReadAction(action)) {
-    return false;
-  }
-  return policy.requiresConfirmation === true;
 }
 
 export function isDryRun(policy) {
