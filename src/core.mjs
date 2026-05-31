@@ -174,11 +174,9 @@ export function createConnector(options = {}) {
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
-        auditGateFailure("config", "global", "", [], new ConnectorError("Global permissionsRef broken", { code: "CONFIG_ERROR" }));
-        throw new ConnectorError(
-          "Global permissionsRef is set but the secure store record cannot be read.",
-          { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
-        );
+        const globalErr = configError("Global permissionsRef is set but the secure store record cannot be read.", { scope: "global" });
+        auditGateFailure("config", "global", "", [], globalErr);
+        throw globalErr;
       }
       const maxResults = clampMaxResults(input.maxResults, config.policy);
       const accounts = input.all === true
@@ -204,9 +202,9 @@ export function createConnector(options = {}) {
       for (const acct of accounts) {
         // permissionsRef broken → CONFIG_ERROR, fail closed
         if (acct.permissionsSource === "secureStore-broken") {
-          throw new ConnectorError(
+          throw configError(
             `Account ${acct.accountId}: permissionsRef set but secure store record cannot be read.`,
-            { code: "CONFIG_ERROR", safeDetails: { accountId: acct.accountId } },
+            { accountId: acct.accountId },
           );
         }
         if (acct.permissions) {
@@ -218,9 +216,9 @@ export function createConnector(options = {}) {
           }
         } else if (acct.permissionsSource !== "secureStore-broken") {
           // No permissions configured at all → CONFIG_ERROR
-          throw new ConnectorError(
+          throw configError(
             `Account ${acct.accountId} has no permissions configured.`,
-            { code: "CONFIG_ERROR", safeDetails: { accountId: acct.accountId } },
+            { accountId: acct.accountId },
           );
         }
         searchWarnings.push(...buildAccountWarnings(acct));
@@ -283,11 +281,9 @@ export function createConnector(options = {}) {
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
-        auditGateFailure("config", "global", "", [], new ConnectorError("Global permissionsRef broken", { code: "CONFIG_ERROR" }));
-        throw new ConnectorError(
-          "Global permissionsRef is set but the secure store record cannot be read.",
-          { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
-        );
+        const globalErr = configError("Global permissionsRef is set but the secure store record cannot be read.", { scope: "global" });
+        auditGateFailure("config", "global", "", [], globalErr);
+        throw globalErr;
       }
 
       const { account, provider } = providerFor(input.account);
@@ -306,9 +302,9 @@ export function createConnector(options = {}) {
 
       // permissionsRef broken → CONFIG_ERROR
       if (account.permissionsSource === "secureStore-broken") {
-        throw new ConnectorError(
+        throw configError(
           `Account ${account.accountId}: permissionsRef set but secure store record cannot be read.`,
-          { code: "CONFIG_ERROR", safeDetails: { accountId: account.accountId } },
+          { accountId: account.accountId },
         );
       }
 
@@ -321,9 +317,9 @@ export function createConnector(options = {}) {
           throw e;
         }
       } else if (account.permissionsSource !== "secureStore-broken") {
-        throw new ConnectorError(
+        throw configError(
           `Account ${account.accountId} has no permissions configured.`,
-          { code: "CONFIG_ERROR", safeDetails: { accountId: account.accountId } },
+          { accountId: account.accountId },
         );
       }
 
