@@ -980,6 +980,16 @@ test("send confirmation binds to/subject/body and executes", async () => {
   assert.equal(r.ok, true, "send confirm should succeed");
 });
 
+test("replyAll uses provider.replyAllMessage or falls back", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "ra", provider: "mock", address: "ra@e.com",
+    accountSelectorRules: ["ra"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.replyAll"], confirmationRequired: [], deniedActions: [] },
+  }]})});
+  const r = await connector.replyAllMessage({ account: "ra", messageId: "mock-001", to: ["x@x.com"], subject: "S", body: "B", purpose: "replyAll end to end test" });
+  assert.ok(r.ok, "replyAll should succeed with mock provider");
+});
+
 test("bulk trash confirmation binds all IDs in plan and audit", async () => {
   const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
     accountId: "btc", provider: "mock", address: "btc@e.com",

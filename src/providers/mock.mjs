@@ -162,6 +162,13 @@ export function createMockProvider(account, options = {}) {
       return { ok: true, messageId: id };
     },
 
+    async replyAllMessage({ threadId, messageId, to, cc, subject, body }) {
+      const id = `mock-replyall-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, threadId, messageId, to, cc, subject, body, type: "replyAll" });
+      return { ok: true, messageId: id };
+    },
+
     async forwardMessage({ messageId, to, cc, subject, body }) {
       const id = `mock-fwd-${state.sentCount++ || 1}`;
       state.sentMessages = state.sentMessages || [];

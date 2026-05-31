@@ -26,6 +26,7 @@ const GMAIL_SCOPE_MAP = Object.freeze({
 
   "message.send": "https://www.googleapis.com/auth/gmail.send",
   "message.reply": "https://www.googleapis.com/auth/gmail.send",
+  "message.replyAll": "https://www.googleapis.com/auth/gmail.send",
   "message.forward": "https://www.googleapis.com/auth/gmail.send",
   "message.trash": "https://www.googleapis.com/auth/gmail.modify",
   "message.deletePermanent": "https://www.googleapis.com/auth/gmail.modify",
@@ -55,6 +56,7 @@ const GRAPH_SCOPE_MAP = Object.freeze({
 
   "message.send": "https://graph.microsoft.com/Mail.Send",
   "message.reply": "https://graph.microsoft.com/Mail.Send",
+  "message.replyAll": "https://graph.microsoft.com/Mail.Send",
   "message.forward": "https://graph.microsoft.com/Mail.Send",
   "message.trash": "https://graph.microsoft.com/Mail.ReadWrite",
   "message.deletePermanent": "https://graph.microsoft.com/Mail.ReadWrite",

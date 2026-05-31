@@ -693,3 +693,42 @@ Result:
   CLI pending-confirm flow, live validation, and secure-store tests/errors.
 - `DONE.md` now labels old send/delete/trash/raw statements as historical and
   points readers back to the current product boundary in `PLAN.md`.
+
+## 2026-05-30 - Recheck Latest Fix Claims For ReplyAll CLI Emergency Scope
+
+Context:
+
+- User asked whether the previously listed gaps had now been fixed after new
+  commits.
+
+Actions:
+
+- Re-read `AGENTS.md`, current `PLAN.md`, and recent `EXPERIMENTS.md`.
+- Inspected current git log, `src/cli.mjs`, `src/core.mjs`,
+  `src/mcp-server.mjs`, `src/emergency-stop.mjs`, `src/scope-check.mjs`, and
+  `test/run-tests.mjs`.
+- Ran static syntax checks for `src/cli.mjs`, `src/core.mjs`, and
+  `src/mcp-server.mjs`.
+- Ran MCP `tools/list` without connector config.
+
+Observation path and harness side effects:
+
+- Static/source review only, plus MCP descriptor listing.
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- No Emergency Stop tests or full validation were run, because those tests write
+  the real macOS Keychain emergency-stop record.
+
+Result:
+
+- CLI now has `reply`, `reply-all`, `forward`, and `confirm --id`.
+- MCP now lists `email_reply_all` and `email_pending_action_confirm`.
+- Emergency Stop write failure handling is improved at source level:
+  `writeState()` returns a boolean and enable/disable return `ok:false` if the
+  secure-store write fails. This addresses the previous "looks successful while
+  disabled" class, but it has not been revalidated against real Keychain in
+  this review.
+- `replyAll` remains incomplete: no scope-map entry, no dedicated provider
+  method in Gmail/Graph/mock, and no tests. Core currently falls back to
+  `replyMessage`, which is not proof of true reply-all semantics.
+- Scope check remains configured-scope preflight, not live token granted-scope
+  verification.

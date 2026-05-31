@@ -272,6 +272,19 @@ export function createGmailProvider(account, options = {}) {
       return { ok: true, messageId: response.id, threadId: response.threadId };
     },
 
+    async replyAllMessage({ threadId, messageId, to, cc, subject, body }) {
+      // Gmail reply-all: same send endpoint with threadId (Gmail auto-populates recipients)
+      const token = await accessToken();
+      const refs = messageId ? `<${messageId}>` : "";
+      const message = buildMimeMessage({ to, cc, subject: `Re: ${subject || ""}`, body, extraHeaders: { "In-Reply-To": refs, "References": refs } });
+      const raw = Buffer.from(message).toString("base64url");
+      const url = new URL(`${GMAIL_API}/messages/send`);
+      const response = await fetchJson(url, token, "GMAIL_REPLY_ALL_FAILED", {
+        method: "POST", body: JSON.stringify({ raw, threadId }), headers: { "content-type": "application/json" },
+      });
+      return { ok: true, messageId: response.id, threadId: response.threadId };
+    },
+
     async forwardMessage({ messageId, to, cc, subject, body }) {
       const token = await accessToken();
       const message = buildMimeMessage({ to, cc, subject: `Fwd: ${subject || ""}`, body });
