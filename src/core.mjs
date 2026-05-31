@@ -460,7 +460,7 @@ export function createConnector(options = {}) {
       return { entries: sharedAuditor().list() };
     },
 
-    // ── Send / reply / forward (Phase 8 — provider implementation pending) ──
+    // ── Send / trash ──────────────────────────────────────────────────
 
     async sendMessage(input) {
       requirePurpose(input.purpose, config.policy);

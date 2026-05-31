@@ -112,7 +112,7 @@ async function callTool(connector, params) {
     // Audit
     email_audit_list: () => toolResult(connector.listAudit()),
 
-    // Send / trash (Phase 8 stubs — provider not yet implemented)
+    // Send / trash
     email_send: () => connector.sendMessage(args).then(toolResult),
     email_trash: () => connector.trashMessage(args).then(toolResult),
 

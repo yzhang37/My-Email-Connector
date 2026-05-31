@@ -933,7 +933,7 @@ test("message.send is governed by permissions, not hard-blocked", async () => {
   // send is NOT in FORBIDDEN_ACTIONS — it's governed by permissions
   assert.ok(!FORBIDDEN_ACTIONS.includes("message.send"));
 
-  // send in allowedActions → permission gate passes, then NOT_IMPLEMENTED
+  // send in allowedActions → should work with mock provider
   const config = normalizeConfig({
     version: 1,
     accounts: [{
@@ -948,7 +948,7 @@ test("message.send is governed by permissions, not hard-blocked", async () => {
   assert.ok(r.ok, "send should succeed when allowed by permissions");
   assert.ok(r.messageId, "should return messageId");
 
-  // send NOT in allowedActions → PERMISSION_DENIED before NOT_IMPLEMENTED
+  // send NOT in allowedActions → PERMISSION_DENIED
   const config2 = normalizeConfig({
     version: 1,
     accounts: [{
@@ -961,7 +961,7 @@ test("message.send is governed by permissions, not hard-blocked", async () => {
   await assert.rejects(
     () => connector2.sendMessage({ account: "send_no", to: ["x@y.com"], subject: "s", body: "b", purpose: "send permission deny end to end test" }),
     (e) => e.code === "PERMISSION_DENIED",
-    "should be denied by permissions before reaching NOT_IMPLEMENTED",
+    "should be denied by permissions",
   );
 });
 
@@ -1650,7 +1650,7 @@ test("MCP lists all expected tools", async () => {
   // Forbidden actions must not exist as tools
   assert.ok(!names.includes("email_raw_request"), "raw.request must not be a tool");
 
-  // Send/trash are now legitimate tools (Phase 8 stubs with permission gate)
+  // Send/trash are now legitimate tools with provider implementations
   assert.ok(names.includes("email_send"), "email_send should be a tool");
   assert.ok(names.includes("email_trash"), "email_trash should be a tool");
 });
