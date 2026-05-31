@@ -664,9 +664,9 @@ function publicAccountSchema() {
       address: { type: "string" },
       displayName: { type: "string" },
       accountSelectorRules: { type: "array", items: { type: "string" } },
-      capabilities: { type: "array", items: { type: "string" } },
+      providerSupportedActions: { type: "array", items: { type: "string" } },
     },
-    required: ["accountId", "provider", "address", "displayName", "accountSelectorRules", "capabilities"],
+    required: ["accountId", "provider", "address", "displayName", "accountSelectorRules", "providerSupportedActions"],
   };
 }
 

@@ -196,15 +196,32 @@ export function listPublicAccounts(config) {
       address: account.address,
       displayName: account.displayName,
       accountSelectorRules: account.accountSelectorRules,
-      capabilities: providerCapabilities(account.provider)
+      providerSupportedActions: providerSupportedActions(account.provider)
     }));
 }
 
-function providerCapabilities(provider) {
+function providerSupportedActions(provider) {
+  // Actions the provider adapter actually implements (not necessarily allowed by policy).
   if (provider === "mock") {
-    return ["search", "get", "offline-test"];
+    return [
+      "search", "get",
+      "labels.list", "label.create", "message.move", "message.removeInbox",
+      "message.markRead", "message.markUnread", "message.star", "message.unstar", "message.archive",
+      "message.moveToReview", "message.moveToDeletionCandidate",
+      "draft.create", "draft.list", "draft.get", "draft.replace", "draft.delete",
+      "message.send", "message.reply", "message.replyAll", "message.forward",
+      "message.trash", "message.deletePermanent",
+    ];
   }
-  return ["search", "get", "live-read"];
+  return [
+    "search", "get",
+    "labels.list", "label.create", "message.move", "message.removeInbox",
+    "message.markRead", "message.markUnread", "message.star", "message.unstar", "message.archive",
+    "message.moveToReview", "message.moveToDeletionCandidate",
+    "draft.create", "draft.list", "draft.get", "draft.replace", "draft.delete",
+    "message.send", "message.reply", "message.replyAll", "message.forward",
+    "message.trash", "message.deletePermanent",
+  ];
 }
 
 export function getAccount(config, selector) {

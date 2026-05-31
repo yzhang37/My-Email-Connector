@@ -787,7 +787,6 @@ function publicPolicy(policy) {
     dryRun: policy.dryRun || false,
     reviewLabel: policy.reviewLabel || "Review",
     deletionCandidateLabel: policy.deletionCandidateLabel || "Deletion Candidate",
-    _globalRepairWarning: policy.globalRepairWarning || null,
   };
 }
 
