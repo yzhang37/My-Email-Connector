@@ -120,6 +120,7 @@ export function createConnector(options = {}) {
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
+        auditGateFailure("config", "global", "", [], new ConnectorError("Global permissionsRef broken", { code: "CONFIG_ERROR" }));
         throw new ConnectorError(
           "Global permissionsRef is set but the secure store record cannot be read.",
           { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
@@ -230,6 +231,7 @@ export function createConnector(options = {}) {
 
       // Global permissionsRef broken → fail all actions
       if (config.policy._permissionsSource === "secureStore-broken") {
+        auditGateFailure("config", "global", "", [], new ConnectorError("Global permissionsRef broken", { code: "CONFIG_ERROR" }));
         throw new ConnectorError(
           "Global permissionsRef is set but the secure store record cannot be read.",
           { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
@@ -532,11 +534,13 @@ export function createConnector(options = {}) {
         account = config.accounts.find((a) => a.address && a.address.toLowerCase() === String(entry.accountId).toLowerCase());
       }
       if (!account) {
+        sharedAuditor().record({ action: "email_pending_action_confirm", account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "ACCOUNT_NOT_FOUND", message: "account not found" } });
         return { ok: false, errorCode: "ACCOUNT_NOT_FOUND", message: "The account for this pending action no longer exists." };
       }
 
       // permissionsRef broken → CONFIG_ERROR
       if (account.permissionsSource === "secureStore-broken") {
+        sharedAuditor().record({ action: entry.action, account: account.address, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "CONFIG_ERROR", message: "permissionsRef broken" } });
         return {
           ok: false,
           errorCode: "CONFIG_ERROR",
