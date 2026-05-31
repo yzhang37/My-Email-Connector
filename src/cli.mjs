@@ -231,13 +231,17 @@ export async function runCli(argv) {
       return;
     }
 
-    // Send / trash (Phase 8 stubs)
+    // Send / trash / delete
     if (command === "send") {
       printJson(await connector.sendMessage({ account: options.account, to: options.to ? options.to.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
       return;
     }
     if (command === "trash") {
       printJson(await connector.trashMessage({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
+      return;
+    }
+    if (command === "delete-permanent") {
+      printJson(await connector.deletePermanently({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
       return;
     }
   } catch (error) {
@@ -362,6 +366,11 @@ Drafts:
 
 Audit:
   email-connector audit [--config path]
+
+Send / Trash / Delete:
+  email-connector send --account mailbox --to emails --subject text --body text --purpose text [--config path]
+  email-connector trash --account mailbox --message-ids ids --purpose text [--config path]
+  email-connector delete-permanent --account mailbox --message-ids ids --purpose text [--config path]
 
 Emergency Stop (admin CLI):
   email-connector emergency-stop enable [--reason text] [--config path]
