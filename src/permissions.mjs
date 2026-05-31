@@ -252,20 +252,6 @@ export function explainPermissionDenial(action, accountId, result) {
   };
 }
 
-export function explainConfirmationRequired(action, accountId, pendingActionId, plan, result) {
-  return {
-    ok: false,
-    errorCode: "CONFIRMATION_REQUIRED",
-    accountId,
-    action,
-    effectiveDecision: "CONFIRM",
-    decisionSources: result.decisionSources || [],
-    pendingActionId,
-    plan,
-    message: `Action ${action} requires confirmation before execution.`,
-  };
-}
-
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function inferSource(perms) {

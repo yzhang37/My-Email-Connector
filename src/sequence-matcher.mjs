@@ -10,7 +10,7 @@ export function assertSequenceMatcher(matcher) {
   }
 }
 
-export function createKmpSequenceMatcher(options = {}) {
+function createKmpSequenceMatcher(options = {}) {
   const equals = options.equals || defaultEquals;
   return Object.freeze({
     name: "kmp",

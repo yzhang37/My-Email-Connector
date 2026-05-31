@@ -226,7 +226,7 @@ export function getAccount(config, selector) {
   return account;
 }
 
-export function resolveAccount(config, selector) {
+function resolveAccount(config, selector) {
   const searchSequence = tokenizeSearchText(selector);
   if (searchSequence.length === 0) {
     return null;

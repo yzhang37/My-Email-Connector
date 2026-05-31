@@ -4,7 +4,6 @@ import {
   normalizePermissions,
   checkActionPermission,
   explainPermissionDenial,
-  explainConfirmationRequired,
 } from "./permissions.mjs";
 import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
 

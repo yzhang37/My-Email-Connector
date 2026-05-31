@@ -4,7 +4,7 @@
 
 const trail = [];
 
-export function createAuditor() {
+function createAuditor() {
   return {
     record(entry) {
       const record = Object.freeze({

@@ -117,7 +117,7 @@ export function buildGoogleAuthUrl({ clientId, redirectUri, state, codeChallenge
   return url.toString();
 }
 
-export async function exchangeCodeForTokens({ code, clientId, clientSecretRef, redirectUri, codeVerifier }) {
+async function exchangeCodeForTokens({ code, clientId, clientSecretRef, redirectUri, codeVerifier }) {
   const body = {
     code,
     client_id: clientId,
