@@ -642,6 +642,8 @@ function policySchema() {
       allowAllAccountsSearch: { type: "boolean" },
       requirePurpose: { type: "boolean" },
       dryRun: { type: "boolean" },
+      reviewLabel: { type: "string" },
+      deletionCandidateLabel: { type: "string" },
     },
     required: [
       "defaultMaxResults",

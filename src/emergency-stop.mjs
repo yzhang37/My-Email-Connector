@@ -214,7 +214,7 @@ export function createEmergencyStopController(storage = {}) {
 
   return Object.freeze({
     assertNotEmergencyStopped(callingTool) {
-      const bypassTools = ["email_connector_status", "email_emergency_stop_enable"];
+      const bypassTools = ["email_connector_status", "email_emergency_stop_enable", "email_audit_list"];
       if (bypassTools.includes(callingTool)) {
         return;
       }

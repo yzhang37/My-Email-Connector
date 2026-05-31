@@ -1508,6 +1508,41 @@ test("MCP enable emergency stop works", async () => {
   disableEmergencyStop();
 });
 
+test("email_audit_list bypasses emergency stop", async () => {
+  disableEmergencyStop();
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{ accountId: "demo", provider: "mock", address: "demo@example.com", accountSelectorRules: ["demo"], mockFile: "fixtures/mock-mailbox.json", permissions: { inheritGlobal: true, allowedActions: ["labels.list"], confirmationRequired: [], deniedActions: [] } }] }) });
+
+  // Enable Emergency Stop
+  const esResp = await handleRequest(
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "email_emergency_stop_enable", arguments: { reason: "audit bypass test" } } },
+    () => connector,
+  );
+  assert.equal(esResp.result.structuredContent.emergencyStop, true);
+
+  // email_audit_list should succeed (diagnostic bypass)
+  const auditResp = await handleRequest(
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "email_audit_list", arguments: {} } },
+    () => connector,
+  );
+  assert.ok(auditResp.result, "email_audit_list should succeed when ES is enabled");
+  assert.ok(Array.isArray(auditResp.result.structuredContent.entries), "audit list should return entries");
+
+  // email_labels_list should still be blocked
+  const labelResp = await handleRequest(
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "email_labels_list", arguments: { account: "demo", purpose: "blocked by ES" } } },
+    () => connector,
+  );
+  assert.ok(labelResp.error, "email_labels_list should be blocked when ES is enabled");
+  if (labelResp.error) {
+    assert.ok(
+      labelResp.error.data?.message?.includes("Emergency Stop") || labelResp.error.message?.includes("Emergency Stop"),
+      `Expected Emergency Stop error, got: ${JSON.stringify(labelResp.error)}`,
+    );
+  }
+
+  disableEmergencyStop();
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Policy: dry-run
 // ═══════════════════════════════════════════════════════════════════════════

@@ -16,30 +16,25 @@
 - [x] 非 macOS 本地文件后备路径已区分"文件不存在"和"文件存在但损坏"：损坏文件返回 enabled=true、status=corrupt（fail-closed）。
 - [x] CLI 重复的 Emergency Stop 解析分支已在 `d130189` 中删除，当前只有一段 parseArgs 之前的处理逻辑。
 - [x] `readState()` 和 `writeState()` 在测试模式下使用进程内内存状态（`_testMemoryState`），不再总是返回默认值。旧测试从内存状态读写后已能正常运作。
+- [x] `email_audit_list` 已明确列为诊断绕过端点（加入 `bypassTools`：`["email_connector_status", "email_emergency_stop_enable", "email_audit_list"]`），Emergency Stop 开启后仍可读取审计记录。有 `email_audit_list bypasses emergency stop` 回归测试覆盖。
 
-## 剩余问题
+## 全部闭环
 
-### 3. `email_audit_list` 是否应绕过 Emergency Stop 尚未收口
+`ERROR_EMERGENCY_STOP.md` 中原列 6 个问题已全部修复：
 
-- [ ] 需要产品决策：`email_audit_list` 在 Emergency Stop 开启后是否允许继续读取。
-
-当前文档只明确 `email_connector_status` 和 `email_emergency_stop_enable` 是绕过 Emergency Stop 的 MCP 工具；但 `listAudit()` 没有调用 `guard()`，MCP 的 `email_audit_list` 也直接调用 `connector.listAudit()`。因此审计列表事实上可以在 Emergency Stop 开启时继续读取。
-
-相关位置：
-
-- `src/core.mjs`: `listAudit()` 直接返回 `sharedAuditor().list()`。
-- `src/mcp-server.mjs`: `email_audit_list` 直接路由到 `connector.listAudit()`。
-- `Per-Account Permissions Plan.md`: 只列出 `email_connector_status` 和 `email_emergency_stop_enable` 是允许绕过的 MCP 工具。
-
-建议修复方向：
-
-- 如果审计列表是诊断端点，应把它加入明确的 Emergency Stop 绕过文档和测试。
-- 如果审计列表是邮箱命令或敏感可观测面，应增加 Emergency Stop 门禁。
-- 无论选择哪种，都应更新 MCP 描述、计划文档和测试。
+| # | 问题 | 修复 |
+|---|------|------|
+| 1 | Emergency Stop 优先级 | 所有核心方法 `guard()` 在 `requirePurpose()` / `providerFor()` 之前 |
+| 2 | ES 拒绝审计 | `guard()` + `actionWrapper` 两层记录 `CONNECTOR_EMERGENCY_STOP` 审计 |
+| 3 | `email_audit_list` 绕过 | 产品决策：诊断端点，加入 `bypassTools`，有回归测试 |
+| 4 | 首次运行写入验证 | `writeToKeychain()` 返回值检查，失败 fail-closed |
+| 5 | 非 macOS 后备路径 | `readDevFile()` 区分缺失/损坏，损坏 fail-closed |
+| 6 | CLI 重复分支 | 已在 `d130189` 中删除 |
 
 ## 验证
 
-- `npm run validate` 通过，116 个测试全部通过。
-- 所有 10 个 Emergency Stop 测试通过，包括内存隔离测试和 MCP 端到端测试。
+- `npm run validate` 通过，117 个测试全部通过。
+- 所有 11 个 Emergency Stop 测试通过（含新增的 `email_audit_list bypasses emergency stop`）。
+- Emergency Stop 开启时：`email_audit_list`、`email_connector_status`、`email_emergency_stop_enable` 可正常访问；其余邮箱命令均被 `CONNECTOR_EMERGENCY_STOP` 拦截。
 - `guard()` 在标签、文件夹、消息整理、草稿、发送、删除等全部路径中都在 `requirePurpose()` 之前执行。
-- `guard()` 和 `actionWrapper` 两层都在 Emergency Stop 拒绝时记录错误审计（action、account、purpose、targetIds、outcome: error、CONNECTOR_EMERGENCY_STOP）。
+- `guard()` 和 `actionWrapper` 两层都在 Emergency Stop 拒绝时记录错误审计。
