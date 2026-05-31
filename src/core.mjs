@@ -244,6 +244,7 @@ export function createConnector(options = {}) {
         const { checkProviderScope } = await import("./scope-check.mjs");
         const scopeCheck = checkProviderScope("message.get", account.provider, gScopes);
         if (!scopeCheck.ok) {
+          auditGateFailure("message.get", account.address, input.purpose, [input.id], new ConnectorError(scopeCheck.error.message, { code: "PROVIDER_SCOPE_MISSING" }));
           throw new ConnectorError(scopeCheck.error.message, {
             code: "PROVIDER_SCOPE_MISSING",
             safeDetails: { action: "message.get", requiredScope: scopeCheck.requiredScope },
@@ -507,6 +508,7 @@ export function createConnector(options = {}) {
 
       const result = confirmPendingAction(pendingActionId);
       if (!result.ok) {
+        sharedAuditor().record({ action: "email_pending_action_confirm", account: "-", purpose: "confirm pending", targetIds: [pendingActionId], dryRun: false, confirmed: false, outcome: "error", error: { code: result.errorCode, message: result.message } });
         return result;
       }
 
@@ -520,6 +522,7 @@ export function createConnector(options = {}) {
         )}))
         .digest("hex");
       if (entry.boundContent._contentHash && expectedHash !== entry.boundContent._contentHash) {
+        sharedAuditor().record({ action: entry.action, account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "PENDING_ACTION_TAMPERED", message: "hash mismatch" } });
         return { ok: false, errorCode: "PENDING_ACTION_TAMPERED", message: "Bound content hash mismatch. The pending action may have been tampered with." };
       }
 
