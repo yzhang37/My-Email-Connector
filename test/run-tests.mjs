@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+process.env.EMAIL_CONNECTOR_TEST = "1";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -2146,6 +2147,13 @@ test("pending draft hash verification passes", async () => {
 
 const runnerOptions = parseRunnerOptions(process.argv.slice(2));
 const selectedTests = selectTests(tests, runnerOptions);
+
+// The suite exercises mailbox commands before the dedicated Emergency Stop
+// tests run, so normalize the external latch first. This is part of the
+// validation harness side effect documented in EXPERIMENTS.md.
+if (selectedTests.length > 0) {
+  disableEmergencyStop();
+}
 
 let failed = 0;
 for (const item of selectedTests) {

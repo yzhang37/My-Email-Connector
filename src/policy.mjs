@@ -98,8 +98,12 @@ export function mergePolicy(policy = {}) {
       merged._permissionsSource = "secureStore";
     } else if (result.error === "NOT_FOUND") {
       // First run: create empty template in secure store.
+      // Skip during test runs to avoid polluting operator Keychain.
       const empty = { allowedActions: [], confirmationRequired: [], deniedActions: [] };
-      if (!writeSecureStore(ref.service, ref.account, empty)) {
+      if (process.env.EMAIL_CONNECTOR_TEST) {
+        merged.permissions = normalizeGlobalPermissions(empty);
+        merged._permissionsSource = "localFile";
+      } else if (!writeSecureStore(ref.service, ref.account, empty)) {
         merged.permissions = normalizeGlobalPermissions({});
         merged._permissionsSource = "secureStore-broken";
       } else {
