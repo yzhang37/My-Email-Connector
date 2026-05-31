@@ -2236,3 +2236,13 @@ Result:
 观察路径和工具副作用：运行 `node test/run-tests.mjs --grep "global permissions repair warning records secure-store write failure"`，随后运行 `git diff --check` 和 `npm run validate`；测试使用 fake secure-store 注入，不访问真实 macOS Keychain，不运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作。
 
 结果：定向 fake 注入单测通过；`git diff --check` 通过；`npm run validate` 通过 144 个离线测试。
+
+## 2026-05-31 - 高风险 secure-store：account permissions 写失败 fake 覆盖
+
+背景：用户要求修复 `HIGH_RISK_ACTION_TODO.md` 中 secure-store 写失败测试闭合项；第二项是为 account permissions 的 `promote-to-secure-store` 和 admin `set` / `unset` / `reset` / `repair` 的 `writeSecureStore` 失败路径增加直接 fake 注入测试。
+
+动作：在 `src/permissions-cli.mjs` 的 account permissions secure-store 路径中增加只用于测试/调用方控制的 `readSecureStore` / `writeSecureStore` 注入点，生产路径默认仍使用原来的 secure-store helper。新增 `account permissions admin secure-store write failures throw without config edits`，覆盖 admin `set` / `unset` / `reset` / `repair` 写失败会抛出 `MIGRATION_FAILED` 且不修改 config；新增 `promote-to-secure-store account write failure leaves config unmodified`，覆盖 account migration 写失败会返回 `MIGRATION_FAILED` 且不把 inline permissions 替换成 `permissionsRef`。同步勾选 `HIGH_RISK_ACTION_TODO.md` 对应项，并更新 `PLAN.md` 验证数量。
+
+观察路径和工具副作用：先运行 `node test/run-tests.mjs --grep "account permissions admin secure-store write failures|promote-to-secure-store account write failure"`，随后运行 `git diff --check` 和 `npm run validate`；测试使用临时 config 文件和 fake secure-store 注入，验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有访问真实 macOS Keychain，没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作。
+
+结果：定向 fake 注入单测通过 2 个；`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。

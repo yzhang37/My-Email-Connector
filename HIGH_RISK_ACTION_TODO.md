@@ -23,7 +23,7 @@
 ## 策略与安全存储
 
 - [x] 如果要把 secure-store 写失败从“源码核对已闭合”提升为“测试闭合”，需要为 global permissions repair 的 secure-store 写失败增加直接 fake 注入测试。`global permissions repair warning records secure-store write failure` 通过 fake `readSecureStore` / `writeSecureStore` 注入覆盖写回失败：记录 `writtenToSecureStore: false`，保留 in-memory repair，并且 warning 不泄露 raw secure-store failure details。
-- [ ] 如果要把 account permissions secure-store 写失败从“源码核对已闭合”提升为“测试闭合”，需要为 `promote-to-secure-store` 和 admin `set` / `unset` / `reset` / `repair` 的 `writeSecureStore` 失败路径增加直接 fake 注入测试。
+- [x] 如果要把 account permissions secure-store 写失败从“源码核对已闭合”提升为“测试闭合”，需要为 `promote-to-secure-store` 和 admin `set` / `unset` / `reset` / `repair` 的 `writeSecureStore` 失败路径增加直接 fake 注入测试。`account permissions admin secure-store write failures throw without config edits` 覆盖 admin `set` / `unset` / `reset` / `repair`；`promote-to-secure-store account write failure leaves config unmodified` 覆盖 account migration。两组测试均使用 fake `writeSecureStore` 注入，确认失败为 `MIGRATION_FAILED`，并且 config 不进入半写入状态。
 
 ## 接口暴露与产品决策
 

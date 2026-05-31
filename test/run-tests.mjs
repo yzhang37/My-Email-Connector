@@ -15,6 +15,7 @@ import { sharedAuditor } from "../src/audit.mjs";
 import { createPendingAction, confirmPendingAction, verifyPendingActionIntegrity } from "../src/pending-actions.mjs";
 import { buildPermissionWarnings } from "../src/warnings.mjs";
 import { createGmailProvider } from "../src/providers/gmail.mjs";
+import { permissionsSet, permissionsUnset, permissionsReset, permissionsRepair, promoteToSecureStore } from "../src/permissions-cli.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tests = [];
@@ -114,6 +115,17 @@ function emergencyStopTestConnector(emergencyStop) {
 
 function decodeRawEmail(raw) {
   return Buffer.from(raw, "base64url").toString("utf8");
+}
+
+async function withTempConfig(raw, fn) {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
+  const configPath = path.join(tempDir, "accounts.json");
+  try {
+    await fs.promises.writeFile(configPath, `${JSON.stringify(raw, null, 2)}\n`, { mode: 0o600 });
+    return await fn(configPath);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1635,6 +1647,108 @@ test("global permissions repair warning records secure-store write failure", () 
   assert.equal(policy.globalRepairWarning.writtenToSecureStore, false, "warning must record failed secure-store write");
   assert.ok(policy.globalRepairWarning.message.includes("could NOT be written back"), "warning should explain that only in-memory repair succeeded");
   assert.ok(!JSON.stringify(policy.globalRepairWarning).includes("fake write denial"), "warning must not expose raw secure-store failure details");
+});
+
+test("account permissions admin secure-store write failures throw without config edits", async () => {
+  const cases = [
+    {
+      name: "set",
+      call: (configPath, store) => permissionsSet(configPath, { accountId: "acct_secure", allow: "message.search" }, store),
+    },
+    {
+      name: "unset",
+      call: (configPath, store) => permissionsUnset(configPath, { accountId: "acct_secure", allow: "message.search" }, store),
+    },
+    {
+      name: "reset",
+      call: (configPath, store) => permissionsReset(configPath, { accountId: "acct_secure" }, store),
+    },
+    {
+      name: "repair",
+      call: (configPath, store) => permissionsRepair(configPath, { accountId: "acct_secure" }, store),
+    },
+  ];
+
+  for (const item of cases) {
+    const initialConfig = {
+      version: 1,
+      accounts: [{
+        accountId: "acct_secure",
+        provider: "mock",
+        address: "acct_secure@example.com",
+        accountSelectorRules: ["acct_secure"],
+        mockFile: "fixtures/mock-mailbox.json",
+        permissionsRef: {
+          type: "macos-keychain",
+          service: `email-connector.permissions.account.${item.name}`,
+          account: "acct_secure@example.com",
+        },
+      }],
+    };
+    const writeCalls = [];
+    const store = {
+      readSecureStore: () => ({
+        ok: true,
+        data: {
+          inheritGlobal: true,
+          allowedActions: ["message.search"],
+          confirmationRequired: ["message.send"],
+          deniedActions: [],
+        },
+      }),
+      writeSecureStore: (service, account, data) => {
+        writeCalls.push({ service, account, data });
+        return { ok: false, error: "WRITE_FAILED", reason: `fake ${item.name} write denial` };
+      },
+    };
+
+    await withTempConfig(initialConfig, async (configPath) => {
+      assert.throws(
+        () => item.call(configPath, store),
+        (error) => error.code === "MIGRATION_FAILED" && error.message.includes("Failed"),
+        `${item.name} should fail closed when secure-store write fails`,
+      );
+      assert.equal(writeCalls.length, 1, `${item.name} should attempt exactly one fake secure-store write`);
+      assert.deepEqual(JSON.parse(await fs.promises.readFile(configPath, "utf8")), initialConfig, `${item.name} must not edit config after secure-store write failure`);
+    });
+  }
+});
+
+test("promote-to-secure-store account write failure leaves config unmodified", async () => {
+  const initialConfig = {
+    version: 1,
+    accounts: [{
+      accountId: "acct_promote",
+      provider: "mock",
+      address: "acct_promote@example.com",
+      accountSelectorRules: ["acct_promote"],
+      mockFile: "fixtures/mock-mailbox.json",
+      permissions: {
+        inheritGlobal: true,
+        allowedActions: ["message.search"],
+        confirmationRequired: ["message.send"],
+        deniedActions: [],
+      },
+    }],
+  };
+  const writeCalls = [];
+  const store = {
+    readSecureStore: () => ({ ok: true, data: {} }),
+    writeSecureStore: (service, account, data) => {
+      writeCalls.push({ service, account, data });
+      return { ok: false, error: "WRITE_FAILED", reason: "fake promote write denial" };
+    },
+  };
+
+  await withTempConfig(initialConfig, async (configPath) => {
+    const result = promoteToSecureStore(configPath, store);
+    assert.equal(result.ok, false, "promote should fail when account permissions cannot be written");
+    assert.equal(result.errorCode, "MIGRATION_FAILED");
+    assert.ok(result.message.includes("Failed to write permissions for acct_promote"));
+    assert.equal(writeCalls.length, 1, "promote should attempt exactly one fake account secure-store write");
+    assert.equal(writeCalls[0].service, "email-connector.permissions.account.acct_promote");
+    assert.deepEqual(JSON.parse(await fs.promises.readFile(configPath, "utf8")), initialConfig, "promote must not replace inline permissions with permissionsRef after write failure");
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
