@@ -2246,3 +2246,13 @@ Result:
 观察路径和工具副作用：先运行 `node test/run-tests.mjs --grep "account permissions admin secure-store write failures|promote-to-secure-store account write failure"`，随后运行 `git diff --check` 和 `npm run validate`；测试使用临时 config 文件和 fake secure-store 注入，验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有访问真实 macOS Keychain，没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作。
 
 结果：定向 fake 注入单测通过 2 个；`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。
+
+## 2026-05-31 - Repository drift TODO retired into PLAN
+
+背景：用户要求把 `REPOSITORY_DRIFT_TODO.md` 当前内容全部迁入 `PLAN.md`，然后从当前文件移出。
+
+动作：将 repository drift 的完成态、DEFER 产品决策、Graph/Gmail provider 语义剩余项、public account/status 权限预览决策和 live provider 写验证缺口统一承接到 `PLAN.md`。删除 `REPOSITORY_DRIFT_TODO.md`，不再维护独立 drift 清单。
+
+观察路径和工具副作用：只读检查 `git status --short`、`AGENTS.md`、`PLAN.md`、`REPOSITORY_DRIFT_TODO.md` 和近期 `EXPERIMENTS.md`；随后进行文档编辑和 `git diff --check`。没有运行测试、live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作。
+
+结果：`REPOSITORY_DRIFT_TODO.md` 已退休；当前 drift 信息由 `PLAN.md` 的 Completed State、Current Work 和 Validation caveat 承接。
