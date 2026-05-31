@@ -1,19 +1,6 @@
 # Per-Account Permissions Design
 
-**状态：v6，实现中。**
-
-## 实现进度
-
-| Phase | 内容 | 状态 | 测试 |
-|---|---|---|---|
-| 1 | 权限模型基础 (permissions.mjs) | ✅ 完成 | 12 新, 76 总 全过 |
-| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 137 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
-| 3 | 结构化输出集成到 actions.mjs | ✅ 当前闭环 | warning 使用顶层 `warnings`，MCP warning-capable schema 已声明该字段，`INSECURE_LOCAL_PERMISSION_STORE` 由共享 builder 生成 |
-| 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
-| 5 | Provider scope check | 当前目标完成 | 配置态 preflight；实授 token scope 验证 deferred |
-| 6 | Admin CLI: show/evaluate/set/unset | 部分完成 | local/secure 写入主体有了；错误处理和 secure-store 测试待补 |
-| 7 | promote-to-secure-store | 部分完成 | 命令主体有了；错误处理和测试待补 |
-| 8 | MCP tools (label/folder、邮件状态整理、草稿、send/delete/trash/reply/forward 等) | 代码面闭环；live validation 待补 | MCP/core/provider/CLI 主体和 confirmation CLI 已有；剩 live validation 和 provider 语义实测 |
+**状态：设计参考。当前实现状态、验证数字和开放工作以 `PLAN.md` 为准。**
 
 ## 核心模型
 
@@ -26,7 +13,7 @@ deny > confirm > allow > unset
 权限模型只处理 connector 明确定义的 action。Emergency Stop 是唯一的独立总闸
 语义：它可以阻断所有 mailbox command，但不参与 `allow/confirm/deny` 计算。
 
-`send/delete/trash/reply/forward` 是 connector action，必须进入 per-account permissions，被 `deny/confirm/allow/unset`、dry-run、confirmation、audit、provider scope 和 provider capability check 一起管住。旧的 `writeAllowlist` 字段属于待清理残留，不是当前有效权限模型。
+`send/delete/trash/reply/forward` 是 connector action，必须进入 per-account permissions，被 `deny/confirm/allow/unset`、dry-run、confirmation、audit、provider scope 和 provider capability check 一起管住。旧的 `writeAllowlist` 字段已经退役，不是当前有效权限模型。
 
 只有 `raw.request` 不属于 per-account permissions。它是裸 provider API 逃逸口：
 不暴露为 MCP tool、CLI command 或 provider passthrough，也不能通过 global 或
@@ -395,28 +382,16 @@ confirm pending action
 | `plan` | { action, accountId, targetIds, hashes, ... }，只含安全元数据和 hash，不含 raw body/subject/recipient |
 | `message` | 人类可读原因 |
 
-## 剩余已知缺口
+## 当前状态边界
 
-不要把下面这些都包装成"低风险 caveat"。它们的级别不同：
+本文件不维护实现进度、测试数量或未闭环清单。当前完成态、验证证据和开放工作以 `PLAN.md` 为准。
 
-1. 高风险 action 代码面主体已经完成，但部分 confirm-time gate failure audit、provider capability audit 和 live provider validation 还没全闭环。
-   当前 MCP/core/provider/CLI 主体已经有 `email_send`、`email_trash`、
-   `email_delete_permanent`、`email_reply`、`email_reply_all`、`email_forward`；
-   CLI 有 `confirm --id pendingActionId`；MCP 没有 `raw.request`。剩余缺口以 `PLAN.md` 的 Current Work 为准：部分确认失败和 provider capability 失败 audit 仍需补齐，live Gmail/Microsoft Graph 写操作还没跑，provider-specific 语义仍需实测。
-
-2. Audit 覆盖范围已经扩到诊断端点，但还不是生产级审计系统。
-   `listAccounts`、`health`、`connectorStatus` 当前会写 audit。剩余问题不是这几个
-   端点缺 audit，而是 audit 仍是内存日志，且所有前置 gate / 配置错误是否都必须审计
-   还需要继续收口。
-
-### 已收口：Emergency Stop
+### Emergency Stop
 
 当前代码在 secure-store 写入之后才记录 enable/disable audit；写失败记录
 error outcome，不再预先写 success。CLI 传入的 `enabledBy: "cli"` 会进入
 Emergency Stop 状态和 audit actor。Keychain 写入使用 `add-generic-password -U`，
-不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。`npm run validate` 已恢复
-通过，当前 137 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
-Keychain `-U` 语义由本机 `security add-generic-password -h` 帮助输出 grounding。
+不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。Emergency Stop 测试走 memory-isolated controller；最新验证数字见 `PLAN.md`。
 
 ### Scope check 当前边界
 
@@ -535,6 +510,4 @@ CLI 可接受短别名（如 `archive`），但内部必须规范化。
 
 ## 未闭环
 
-1. Live validation：Gmail/Microsoft Graph 的 send/trash/delete/reply/reply-all/forward
-   写操作还没用真实 OAuth 环境验证。
-2. Confirm-time 和 provider capability 审计/绑定缺口：按 `PLAN.md` Current Work 补齐 confirm-time permission/config audit 和 provider capability audit。
+本文件不再维护未闭环清单。Live validation、Microsoft Graph provider 参数处理、audit persistence 和其它产品/架构 open work 见 `PLAN.md` 与 `RESOURCE_WARNING.md`。

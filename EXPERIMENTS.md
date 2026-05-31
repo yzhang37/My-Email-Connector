@@ -2266,3 +2266,13 @@ Result:
 观察路径和工具副作用：只读检查 `git status --short`、`AGENTS.md`、`PLAN.md`、`EXPERIMENTS.md`、`HIGH_RISK_ACTION_TODO.md`、`RESOURCE_WARNING.md` 和全仓库 `rg` 引用；随后进行 Markdown 编辑、文件删除、`git diff --check` 和 `npm run validate`。验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
 
 结果：`HIGH_RISK_ACTION_TODO.md` 已退役删除；当前高风险动作清单由 `PLAN.md` 承接，`RESOURCE_WARNING.md` 不再把该文件作为活位置引用；`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。
+
+## 2026-05-31 - 文档去重与过时状态收口
+
+背景：用户要求检查当前项目文档中啰嗦、过时、重复的部分，并在确认后执行清理。
+
+动作：扫描主要 Markdown 文档和相关引用；将 `RESOURCE_WARNING.md` 从历史完成清单收缩为当前资源/架构/验证风险清单；从 `PLAN.md` 删除已经被 Completed State 和 Current Work 承接的 Retired High-Risk Action TODO 详细重复段落；把 `Per-Account Permissions Plan.md` 调整为设计参考文档，移除旧实现进度表、过时测试数量和已经关闭的“剩余缺口”表述，明确当前状态以 `PLAN.md` 为准。
+
+观察路径和工具副作用：读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、`RESOURCE_WARNING.md`、`Per-Account Permissions Plan.md`、README、docs 和 skills 下的 Markdown；使用 `rg`、`wc`、`sed`、`git status`、Markdown 编辑和后续验证。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：文档结构已从多份独立 TODO/完成清单收口到 `PLAN.md` 作为当前状态源，`RESOURCE_WARNING.md` 保留真正仍打开的架构/资源警告，`Per-Account Permissions Plan.md` 不再维护实现进度或旧测试数字；`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。
