@@ -1360,14 +1360,22 @@ test("dry-run skips write execution", async () => {
 // Policy: requiresConfirmation
 // ═══════════════════════════════════════════════════════════════════════════
 
-test("requiresConfirmation blocks writes without confirm", async () => {
-  const connector = writeAllowedConnector({ requiresConfirmation: true });
-  // The wrapper checks requiresConfirmation — but our current wrapper throws CONFIRMATION_REQUIRED
-  // only when policy.requiresConfirmation is true. Since we don't have a confirm param on
-  // markRead, it should be blocked.
+test("confirmationRequired in permissions triggers pending action", async () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "cr", provider: "mock", address: "cr@e.com",
+        accountSelectorRules: ["cr"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true,
+          allowedActions: ["message.markRead"],
+          confirmationRequired: ["message.markRead"], deniedActions: [] },
+      }],
+    }),
+  });
   await assert.rejects(
-    () => connector.markRead({ account: "demo", messageId: "mock-001", purpose: "Needs confirm." }),
-    /confirmation/i,
+    () => connector.markRead({ account: "cr", messageId: "mock-001", purpose: "confirmation required per-account test" }),
+    (e) => e.code === "CONFIRMATION_REQUIRED" && !!e.safeDetails?.pendingActionId,
   );
 });
 

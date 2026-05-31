@@ -5,7 +5,6 @@ import { createPendingAction } from "./pending-actions.mjs";
 import { checkProviderScope } from "./scope-check.mjs";
 import {
   assertWriteAllowed,
-  requiresConfirmation,
   isDryRun,
   isReadAction,
 } from "./policy.mjs";
@@ -76,14 +75,6 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
           error: toSafeError(e),
         });
         throw e;
-      }
-
-      // Confirmation gate (only for writes)
-      if (requiresConfirmation(action, policy) && !confirmed && !policy._skipConfirmation) {
-        throw new ConnectorError(
-          `Action "${action}" requires explicit confirmation. Pass confirm=true.`,
-          { code: "CONFIRMATION_REQUIRED", safeDetails: { action } },
-        );
       }
 
       // Dry-run: audit and return, no real execution

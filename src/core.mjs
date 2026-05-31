@@ -731,6 +731,6 @@ async function executeAction(action, account, targetIds, provider, payload = {},
       if (id) await provider.deleteDraft({ id });
       return { ok: true, action, targetIds };
     default:
-      return { ok: true, action, targetIds, note: `Action ${action} executed via pending confirmation.` };
+      throw new ConnectorError(`Action "${action}" is not supported by the pending confirmation executor.`, { code: "ACTION_NOT_SUPPORTED", safeDetails: { action } });
   }
 }
