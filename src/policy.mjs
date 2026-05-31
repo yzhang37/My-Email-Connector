@@ -32,16 +32,22 @@ export const ACTIONS = Object.freeze({
   DRAFT_GET: "draft.get",
   DRAFT_REPLACE: "draft.replace",
   DRAFT_DELETE: "draft.delete",
+
+  // Send / reply / forward
+  MESSAGE_SEND: "message.send",
+  MESSAGE_REPLY: "message.reply",
+  MESSAGE_REPLY_ALL: "message.replyAll",
+  MESSAGE_FORWARD: "message.forward",
+
+  // Delete / trash
+  MESSAGE_TRASH: "message.trash",
+  MESSAGE_DELETE_PERMANENT: "message.deletePermanent",
 });
 
-// These actions are permanently forbidden — no allowlist override.
+// Only raw.request is permanently forbidden — it's a raw provider API escape hatch.
+// send/delete/trash/reply/forward are normal connector actions governed by
+// the per-account permission model (deny > confirm > allow > unset).
 export const FORBIDDEN_ACTIONS = Object.freeze([
-  "message.send",
-  "message.delete",
-  "message.trash",
-  "message.forward",
-  "message.reply",
-  "message.replyAll",
   "raw.request",
 ]);
 

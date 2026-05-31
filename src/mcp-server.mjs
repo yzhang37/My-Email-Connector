@@ -11,7 +11,7 @@ const INSTRUCTIONS =
   "Multi-mailbox email access with read and policy-gated organization. " +
   "The account parameter accepts only a string listed in accountSelectorRules, or a sentence containing one configured account rule. " +
   "Require a purpose for mailbox operations, and never request or reveal secrets. " +
-  "Send, delete, trash, and raw provider requests are permanently forbidden.";
+  "Raw provider requests are permanently forbidden; high-risk mail actions require explicit connector tools and policy gates.";
 
 export async function startMcpServer(options = {}) {
   const connectorFactory = options.connector

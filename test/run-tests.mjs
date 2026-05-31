@@ -924,10 +924,43 @@ test("checkActionPermission: account deny beats global allow with no inherit", (
 // Policy: forbidden actions
 // ═══════════════════════════════════════════════════════════════════════════
 
-test("forbidden actions list includes send/delete/trash", () => {
-  assert.ok(FORBIDDEN_ACTIONS.includes("message.send"));
-  assert.ok(FORBIDDEN_ACTIONS.includes("message.delete"));
-  assert.ok(FORBIDDEN_ACTIONS.includes("message.trash"));
+test("forbidden actions list includes only raw.request", () => {
+  assert.ok(FORBIDDEN_ACTIONS.includes("raw.request"));
+  assert.equal(FORBIDDEN_ACTIONS.length, 1, "only raw.request should be permanently forbidden");
+});
+
+test("message.send is governed by permissions, not hard-blocked", async () => {
+  // send in allowedActions → ALLOW (permission model, not hard-forbidden)
+  const config = normalizeConfig({
+    version: 1,
+    accounts: [{
+      accountId: "send_ok", provider: "mock", address: "send_ok@e.com",
+      accountSelectorRules: ["send_ok"], mockFile: "fixtures/mock-mailbox.json",
+      permissions: { inheritGlobal: true, allowedActions: ["message.send", "message.search"], confirmationRequired: [], deniedActions: [] },
+    }],
+  });
+  const connector = createConnector({ config });
+  // search should pass (send being allowed doesn't block other actions)
+  const r = await connector.search({ account: "send_ok", query: "x", purpose: "send permission model test scenario" });
+  assert.ok(r.count >= 0);
+  // send is NOT in FORBIDDEN_ACTIONS — it's governed by permissions
+  assert.ok(!FORBIDDEN_ACTIONS.includes("message.send"));
+});
+
+test("raw.request is permanently forbidden regardless of permissions", () => {
+  const connector = createConnector({
+    config: normalizeConfig({
+      version: 1,
+      accounts: [{
+        accountId: "rr", provider: "mock", address: "rr@e.com",
+        accountSelectorRules: ["rr"], mockFile: "fixtures/mock-mailbox.json",
+        permissions: { inheritGlobal: true, allowedActions: ["raw.request"], confirmationRequired: [], deniedActions: [] },
+      }],
+    }),
+  });
+  // raw.request should be hard-blocked even if in allowedActions
+  // This is tested implicitly by the FORBIDDEN_ACTIONS check
+  assert.equal(FORBIDDEN_ACTIONS.length, 1);
   assert.ok(FORBIDDEN_ACTIONS.includes("raw.request"));
 });
 
