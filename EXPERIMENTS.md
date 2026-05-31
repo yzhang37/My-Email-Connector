@@ -263,10 +263,11 @@ Result:
   implemented; local permission warnings are incomplete; pending action storage
   still contains raw draft content; provider scope checking depends on static
   config scopes and is skipped when `oauth.scope` is absent.
-- `Per-Account Permissions Plan.md` itself also conflicts with the product
-  boundary in `PLAN.md` by proposing future send/trash tools and rejecting a
-  hard forbidden layer, while the accepted product boundary says
-  send/delete/trash/raw remain permanently forbidden.
+- At this point in the review, `Per-Account Permissions Plan.md` was treated as
+  conflicting with the product boundary in `PLAN.md` because send/trash were
+  described as future tools while raw provider requests were blocked. The
+  send/delete/trash/reply/forward part of that conclusion was later superseded:
+  only raw provider requests are outside per-account permissions.
 
 ## 2026-05-30 - Eight-Item Permissions Status Recheck
 
@@ -332,28 +333,36 @@ Result:
 
 Context:
 
-- User decided to remove the old `HARD_FORBIDDEN` terminology because the
-  intended product semantics are Emergency Stop plus non-exposed product
-  capabilities, not a second configurable hard-forbidden permissions layer.
+- User decided to remove the old second permanent-deny terminology because the
+  intended product semantics are Emergency Stop plus permissions-managed
+  connector actions, not a second configurable permanent-deny permissions
+  layer.
+- User corrected the boundary: only raw provider requests are outside
+  per-account permissions. Send/delete/trash/reply/forward are connector
+  actions and should be governed by permissions, confirmation, audit, scope,
+  and provider capability checks.
 
 Actions:
 
 - Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and
   `Per-Account Permissions Plan.md`.
-- Updated `PLAN.md` and `Per-Account Permissions Plan.md` documentation only.
-- Removed stale `HARD_FORBIDDEN` wording and changed send/trash examples to
-  exposed connector actions such as `label.create`, `message.archive`, and
-  `draft.delete`.
+- Updated `AGENTS.md`, `PLAN.md`, `Per-Account Permissions Plan.md`,
+  `README.md`, and the MCP server instruction string.
+- Removed stale second-deny-layer wording and corrected the raw-request boundary
+  so send/delete/trash/reply/forward are not documented as outside
+  per-account permissions.
 
 Observation path and harness side effects:
 
-- Documentation-only edit based on source and active-plan inspection.
+- Documentation/instruction-string edit based on source and active-plan
+  inspection.
 - No live provider calls, OAuth access, Keychain reads, or Keychain writes were
   performed.
 
 Result:
 
 - Active docs now say Emergency Stop is the only independent stop-gate
-  semantic. Send/delete/trash/reply/forward/raw request actions are outside the
-  product capability surface and cannot be enabled through global or account
-  permissions.
+  semantic. `raw.request` remains outside the permissions model. High-risk
+  connector actions such as send/delete/trash/reply/forward must be governed by
+  permissions, confirmation, audit, provider scopes, and provider capability
+  checks.

@@ -16,15 +16,17 @@ This project owns:
 - Policy-mediated write operations: labels/folders, message organization
   (read/unread, star/unstar, archive, review, deletion candidate), and draft
   lifecycle (create, list, get, replace, confirm-gated delete).
+- High-risk mail actions such as send, delete, trash, reply, replyAll, and
+  forward when implemented as named connector actions behind permissions,
+  confirmation, audit, scope, and provider capability gates.
 - Central audit trail recording every action with account, purpose, action,
   target ids, dry-run status, and outcome.
 
 This project does not own:
 
-- Sending, replying, forwarding, or otherwise transmitting mail.
-- Permanent deletion, trash/delete, or any equivalent destructive removal.
 - Raw Gmail API, Microsoft Graph API, or provider endpoint passthrough tools.
 - Arbitrary mailbox mutation outside named, policy-approved actions.
+- Empty trash, arbitrary endpoint construction, or bypassing connector policy.
 - Attachment download, unless separately designed and accepted later.
 
 Hard principles:
@@ -34,9 +36,12 @@ Hard principles:
   policy disables that rule.
 - Cross-account search remains fail-closed unless local policy explicitly
   allows it.
-- Non-exposed high-risk actions (send, delete, trash, forward, reply, replyAll,
-  raw requests) are permanently blocked at every exposed layer: MCP manifest,
-  CLI, provider adapter, and runtime policy.
+- Raw provider requests are permanently blocked at every exposed layer: MCP
+  manifest, CLI, provider adapter, and runtime policy.
+- High-risk connector actions such as send, delete, trash, forward, reply, and
+  replyAll are explicit connector capabilities and must be controlled by
+  account permissions, allowlists, dry-run, confirmation, audit, provider
+  scopes, and provider capability checks.
 - Write actions require explicit inclusion in `writeAllowlist`.
 - Provider OAuth scopes must be least-privilege where possible. Gmail setup
   reads `gmail.readonly`; operators who enable write actions must broaden
@@ -45,14 +50,18 @@ Hard principles:
 ## Goals
 
 - Preserve the existing account, search, and read behavior.
-- Policy-mediated write actions protected by allowlist, dry-run, confirmation,
-  and permanent forbidden-action enforcement.
+- Policy-mediated write actions protected by account permissions, allowlist,
+  dry-run, confirmation, audit, provider scopes, and provider capability
+  checks.
 - Label/folder capabilities: list, create, move messages, remove from inbox
   without permanent deletion.
 - Message organization: mark read/unread, star/unstar, archive, and move to
   operator-defined review or deletion-candidate locations.
 - Draft capabilities: create, list/read, replace draft content, and
   confirm-gated draft deletion.
+- High-risk mail actions: send, delete, trash, reply, replyAll, and forward are
+  connector actions, not raw provider calls. They must go through the same
+  permission, confirmation, audit, and scope gates as other writes.
 - Expose only policy-filtered MCP tools and CLI commands; do not expose raw
   provider APIs.
 - Keep offline validation strong, with live Gmail/Microsoft validation only
@@ -60,9 +69,8 @@ Hard principles:
 
 ## Non-Goals
 
-- Sending mail, sending drafts, replying, forwarding, or scheduling sends.
-- Permanent delete, trash/delete, empty trash, or bypassing review labels.
 - Raw provider API requests or arbitrary endpoint construction.
+- Empty trash or bypassing connector policy.
 - Default cross-account search or default multi-account write operations.
 - Storing OAuth secrets, raw provider responses, or mailbox secrets in tracked
   files, logs, fixtures, tests, or tool output.
@@ -110,9 +118,8 @@ Hard principles:
   details. They are TTL-bound and single-use, and must be deleted after confirm
   success, confirm failure, expiry, cancellation, or process exit. Hashes
   provide integrity binding, not confidentiality.
-- Non-exposed high-risk actions (send, delete, trash, forward, reply, replyAll,
-  raw requests) do not exist as MCP tools, CLI commands, provider operations,
-  or raw passthrough escape hatches.
+- Raw provider requests do not exist as MCP tools, CLI commands, provider
+  operations, or raw passthrough escape hatches.
 - Every action (read or write) is recorded in the audit trail with timestamp,
   action, account, purpose, target ids, and outcome. Audit records never
   contain secrets or full message bodies.
@@ -124,11 +131,12 @@ Hard principles:
 | Account | list configured account IDs, health check, hide secrets | Implemented |
 | Search | per-account search, purpose required, cross-account fail-closed | Implemented |
 | Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
-| High-risk protection | block non-exposed send/delete/trash/raw, allowlist writes, audit log | Implemented |
+| High-risk protection | raw request blocked; high-risk writes gated by permissions, allowlist, confirmation, audit | Partially implemented |
 | Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented |
 | Labels / folders | list, create, move messages, remove from inbox without delete | Implemented |
 | Message organization | mark read/unread, star/unstar, archive, move to review/deletion-candidate | Implemented |
 | Drafts | create, list/read, replace, confirm-gated delete | Implemented |
+| High-risk mail actions | send/delete/trash/reply/replyAll/forward through permissions and confirmation | Target decided; implementation drift remains |
 
 ## Architecture / Design Notes
 
@@ -146,14 +154,15 @@ Hard principles:
 - `src/sequence-matcher.mjs` defines the matcher strategy interface. Default
   runtime matching uses KMP, but the connector can inject another strategy such
   as the included naive sequence matcher.
-- Action registry: `src/policy.mjs` defines `ACTIONS` for named connector
-  capabilities. Send/delete/trash/reply/forward/raw request actions are outside
-  the product capability surface: they are not exposed as tools or provider
-  methods, and runtime keeps a defensive block list for those action ids.
-  Write actions must appear in `writeAllowlist` to execute.
+- Action registry: `src/policy.mjs` defines named connector capabilities.
+  Raw provider requests stay outside the product capability surface. High-risk
+  mail actions such as send/delete/trash/reply/forward are connector actions
+  and must be governed by permissions and provider capability checks. Current
+  code still has a stale defensive block list for some of these actions; that
+  is implementation drift, not target behavior. Write actions must appear in
+  `writeAllowlist` to execute.
 - Action dispatch: `src/actions.mjs` wraps every action with policy gate
-  (allowlist, non-exposed action block, dryRun, confirmation) and audit
-  recording.
+  (allowlist, raw-request block, dryRun, confirmation) and audit recording.
 - Pending action design follows the same minimum-plaintext-exposure principle
   used by local secret-handling systems: plaintext may exist only when required
   for execution, for the shortest practical lifetime, and outside observable
@@ -174,8 +183,11 @@ Hard principles:
 ## Decisions
 
 - 2026-05-28: User accepted expanding beyond read-only into labels/folders,
-  message organization, and drafts, with send/delete/trash/raw permanently
-  forbidden.
+  message organization, and drafts.
+- 2026-05-30: User clarified that only raw provider requests are outside
+  per-account permissions. Send/delete/trash/reply/forward are connector
+  actions and must be governed by permissions, confirmation, audit, scope, and
+  provider capability checks.
 - 2026-05-28: Implementation completed with policy/audit layer, mock provider
   with full in-memory state, Gmail and Graph provider API stubs, MCP tool
   surface, and CLI commands. All features validated offline with 55 tests.

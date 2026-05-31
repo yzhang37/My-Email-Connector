@@ -13,7 +13,7 @@
 | 5 | Provider scope check | 部分完成 | 配置态 preflight；非实授 token scope 验证 |
 | 6 | Admin CLI: show/evaluate/set/unset | 部分完成 | local/secure 写入主体有了；错误处理和 secure-store 测试待补 |
 | 7 | promote-to-secure-store | 部分完成 | 命令主体有了；错误处理和测试待补 |
-| 8 | 新 MCP tools (label/folder、邮件状态整理、草稿等) | 待定 | 需 provider 实现 |
+| 8 | MCP tools (label/folder、邮件状态整理、草稿、send/delete/trash/reply/forward 等) | 目标已定，代码未闭环 | provider/MCP/CLI 实现和测试待补 |
 
 ## 核心模型
 
@@ -23,14 +23,16 @@
 deny > confirm > allow > unset
 ```
 
-权限模型只处理已经进入 connector 产品能力面的 action。Emergency Stop 是唯一的
-独立总闸语义：它可以阻断所有 mailbox command，但不参与 `allow/confirm/deny`
-计算。
+权限模型只处理 connector 明确定义的 action。Emergency Stop 是唯一的独立总闸
+语义：它可以阻断所有 mailbox command，但不参与 `allow/confirm/deny` 计算。
 
-`send/delete/trash/reply/forward/raw request` 不属于 per-account permissions
-模型。它们不暴露为 MCP tool、CLI command、provider 方法，也不能通过 global 或
-account permissions 放开。runtime 对这些 action id 的拒绝只是防御性兜底，不是
-一个可配置的权限层。
+`send/delete/trash/reply/forward` 是 connector action，必须进入 per-account
+permissions，被 `deny/confirm/allow/unset`、allowlist、dry-run、confirmation、
+audit、provider scope 和 provider capability check 一起管住。
+
+只有 `raw.request` 不属于 per-account permissions。它是裸 provider API 逃逸口：
+不暴露为 MCP tool、CLI command 或 provider passthrough，也不能通过 global 或
+account permissions 放开。
 
 **Global 是默认模板，不是父皇。** 账号可以选择继承，也可以选择不继承。不继承时
 global 的 allow/confirm/deny 全部不参与该账号的权限计算。
@@ -124,17 +126,17 @@ if effective == unset:
 | allow archive | unset | false | **deny** ← global allow 不继承 |
 | unset | allow archive | true/false | **allow** |
 
-### 7. 未暴露动作不是权限规则
+### 7. `raw.request` 不是权限规则
 
 **`raw.request` 不暴露为 connector command。** 不放在 global deny 里，也不放在
 account permissions 里。
 
-`message.send`、`message.delete`、`message.trash`、reply/forward 和 raw provider
-request 目前都属于未暴露产品能力：没有 MCP tool，没有 CLI command，没有 provider
-执行方法。权限配置只能管理已暴露的 connector action，不能把这些动作“放开”。
+`message.send`、`message.delete`、`message.trash`、`message.reply`、
+`message.replyAll`、`message.forward` 是 connector action，不是 raw provider
+request。它们应该被权限配置管理，而不是被排除在 per-account permissions 之外。
 
-如果调用路径误传这些 action id，runtime 应该直接拒绝。这是防御性兜底，不引入
-新的权限模型术语。
+如果调用路径误传 `raw.request`，runtime 应该直接拒绝。这是防御性兜底，不引入
+新的权限模型术语，也不影响其他 connector action 进入权限模型。
 
 ## 权限存储
 
@@ -504,7 +506,7 @@ Manager，生成唯一 service 名（如 `email-connector.permissions.account.<a
 
 ## 不做
 
-- 不把 send/delete/trash/reply/forward/raw request 建模成 permissions 里可配置的规则
+- 不把 `raw.request` 建模成 permissions 里可配置的规则
 - global deny 不强制压倒关闭继承的账号
 - 不暴露 permissions write 为 MCP tool
 - 不做隐式继承；只有显式写入 `inheritGlobal: true` 才继承 global
@@ -518,6 +520,10 @@ Manager，生成唯一 service 名（如 `email-connector.permissions.account.<a
 所有 action 使用 canonical ID 格式：`域.动词`，如 `label.create`、`draft.delete`。
 CLI 可接受短别名（如 `archive`），但内部必须规范化。
 
-## 待决定
+## 未闭环
 
-1. label/folder、邮件状态整理、草稿等新 MCP tool 和 provider 实现时机。
+1. label/folder、邮件状态整理、草稿、send/delete/trash/reply/forward 等 MCP tool
+   和 provider 实现闭环。
+2. 当前代码里 `src/policy.mjs` 仍把 send/delete/trash/reply/forward 放在防御性
+   block list 中；这和本文档目标行为冲突，需要迁移成 permissions + scope +
+   capability gate。

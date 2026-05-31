@@ -13,8 +13,10 @@ tools:
 - `email_get_message`
 - policy-gated label/folder, organization, draft, and audit tools
 
-Send, reply, forward, trash, permanent delete, and raw provider API requests are
-not implemented.
+Send, reply, forward, trash, and delete are connector actions that belong behind
+the same permission, confirmation, audit, and provider-scope gates as other
+writes. Raw provider API requests are not a connector action and are not
+implemented.
 
 ## Design Goals
 
