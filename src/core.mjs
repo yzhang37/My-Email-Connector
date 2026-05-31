@@ -11,7 +11,7 @@ import {
 import { createProvider } from "./providers/index.mjs";
 import { SecretResolver, publicSecretRef } from "./secrets.mjs";
 import { actionWrapper } from "./actions.mjs";
-import { sharedAuditor } from "./audit.mjs";
+import { sharedAuditor, createIsolatedAuditor } from "./audit.mjs";
 import { buildAccountWarnings } from "./warnings.mjs";
 import {
   assertNotEmergencyStopped as defaultAssertNotEmergencyStopped,
@@ -20,6 +20,7 @@ import {
   disableEmergencyStop as defaultDisableEmergencyStop,
 } from "./emergency-stop.mjs";
 import { confirmPendingAction, verifyPendingActionIntegrity } from "./pending-actions.mjs";
+import { COMPOSITE_STEPS } from "./action-registry.mjs";
 
 const DEFAULT_EMERGENCY_STOP = Object.freeze({
   assertNotEmergencyStopped: defaultAssertNotEmergencyStopped,
@@ -34,6 +35,8 @@ export function createConnector(options = {}) {
   const emergencyStop = options.emergencyStop || DEFAULT_EMERGENCY_STOP;
   const providerFactory = options.providerFactory || createProvider;
   const providerCache = new Map();
+  // Auditor is injectable for per-connector audit isolation; defaults to shared
+  const auditor = options.auditor || sharedAuditor();
 
   function providerFor(accountSelector) {
     const account = getAccount(config, accountSelector);
@@ -55,7 +58,7 @@ export function createConnector(options = {}) {
     try {
       emergencyStop.assertNotEmergencyStopped(methodName);
     } catch (e) {
-      sharedAuditor().record({
+      auditor.record({
         action: methodName,
         account: auditMeta.account || "-",
         purpose: auditMeta.purpose || "",
@@ -71,7 +74,7 @@ export function createConnector(options = {}) {
 
   function auditGateFailure(action, accountAddr, purpose, targetIds, error) {
     try {
-      sharedAuditor().record({
+      auditor.record({
         action,
         account: accountAddr || "unknown",
         purpose: purpose || "",
@@ -108,7 +111,7 @@ export function createConnector(options = {}) {
         message: result?.message || "Emergency Stop operation failed.",
       };
     }
-    sharedAuditor().record(record);
+    auditor.record(record);
   }
 
   function wrap({ action, account, purpose, pendingParams = {} }) {
@@ -141,7 +144,7 @@ export function createConnector(options = {}) {
 
     listAccounts() {
       guard("email_accounts_list");
-      sharedAuditor().record({ action: "email_accounts_list", account: "-", purpose: "list accounts", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
+      auditor.record({ action: "email_accounts_list", account: "-", purpose: "list accounts", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return {
         policy: publicPolicy(config.policy),
         accounts: listPublicAccounts(config),
@@ -150,12 +153,12 @@ export function createConnector(options = {}) {
 
     health() {
       guard("email_health_check");
-      sharedAuditor().record({ action: "email_health_check", account: "-", purpose: "health check", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
+      auditor.record({ action: "email_health_check", account: "-", purpose: "health check", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return {
         configPath: config.path || null,
         policy: publicPolicy(config.policy),
         accounts: config.accounts.map((account) => accountHealth(account)),
-        auditCount: sharedAuditor().list().length,
+        auditCount: auditor.list().length,
       };
     },
 
@@ -232,7 +235,7 @@ export function createConnector(options = {}) {
           });
           results.push(...messages);
         } catch (error) {
-          sharedAuditor().record({
+          auditor.record({
             action: "message.search",
             account: account.address,
             purpose: input.purpose,
@@ -252,7 +255,7 @@ export function createConnector(options = {}) {
 
       // Audit
       for (const acct of accounts) {
-        sharedAuditor().record({
+        auditor.record({
           action: "message.search",
           account: acct.address,
           purpose: input.purpose,
@@ -329,7 +332,7 @@ export function createConnector(options = {}) {
       try {
         result = await provider.getMessage({ id: input.id });
         if (getWarnings.length) result.warnings = getWarnings;
-        sharedAuditor().record({
+        auditor.record({
           action: "message.get",
           account: account.address,
           purpose: input.purpose,
@@ -339,7 +342,7 @@ export function createConnector(options = {}) {
           outcome: "success",
         });
       } catch (error) {
-        sharedAuditor().record({
+        auditor.record({
           action: "message.get",
           account: account.address,
           purpose: input.purpose,
@@ -442,11 +445,17 @@ export function createConnector(options = {}) {
       const reviewLabel = config.policy.reviewLabel || "Review";
       const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_REVIEW, account, purpose: input.purpose, pendingParams: {} });
       return w.run([input.messageId], async () => {
-        // Ensure review label exists, then apply it and archive
+        const partialResults = [];
+        // Step 1: Ensure review label exists
         const { label } = await provider.createLabel({ name: reviewLabel });
+        partialResults.push({ step: "ensureLabel", ok: true, labelId: label.id });
+        // Step 2: Apply label to message
         await provider.moveMessage({ id: input.messageId, labelId: label.id });
+        partialResults.push({ step: "applyLabel", ok: true, labelId: label.id });
+        // Step 3: Archive (remove from inbox)
         await provider.removeFromInbox({ id: input.messageId });
-        return { ok: true, labelId: label.id };
+        partialResults.push({ step: "archive", ok: true });
+        return { ok: true, labelId: label.id, partialResults };
       });
     },
 
@@ -457,10 +466,14 @@ export function createConnector(options = {}) {
       const deletionLabel = config.policy.deletionCandidateLabel || "Deletion Candidate";
       const w = wrap({ action: ACTIONS.MESSAGE_MOVE_TO_DELETION, account, purpose: input.purpose, pendingParams: {} });
       return w.run([input.messageId], async () => {
+        const partialResults = [];
         const { label } = await provider.createLabel({ name: deletionLabel });
+        partialResults.push({ step: "ensureLabel", ok: true, labelId: label.id });
         await provider.moveMessage({ id: input.messageId, labelId: label.id });
+        partialResults.push({ step: "applyLabel", ok: true, labelId: label.id });
         await provider.removeFromInbox({ id: input.messageId });
-        return { ok: true, labelId: label.id };
+        partialResults.push({ step: "archive", ok: true });
+        return { ok: true, labelId: label.id, partialResults };
       });
     },
 
@@ -520,7 +533,7 @@ export function createConnector(options = {}) {
     // ── Audit ───────────────────────────────────────────────────────────
 
     listAudit() {
-      return { entries: sharedAuditor().list() };
+      return { entries: auditor.list() };
     },
 
     // ── Send / trash ──────────────────────────────────────────────────
@@ -605,7 +618,7 @@ export function createConnector(options = {}) {
     // ── Emergency Stop ─────────────────────────────────────────────────
 
     connectorStatus() {
-      sharedAuditor().record({ action: "email_connector_status", account: "-", purpose: "connector status", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
+      auditor.record({ action: "email_connector_status", account: "-", purpose: "connector status", targetIds: [], dryRun: false, confirmed: true, outcome: "success" });
       return {
         emergencyStop: emergencyStop.emergencyStopStatus(),
         configPath: config.path || null,
@@ -652,7 +665,7 @@ export function createConnector(options = {}) {
 
       const result = confirmPendingAction(pendingActionId);
       if (!result.ok) {
-        sharedAuditor().record({ action: "email_pending_action_confirm", account: "-", purpose: "confirm pending", targetIds: [pendingActionId], dryRun: false, confirmed: false, outcome: "error", error: { code: result.errorCode, message: result.message } });
+        auditor.record({ action: "email_pending_action_confirm", account: "-", purpose: "confirm pending", targetIds: [pendingActionId], dryRun: false, confirmed: false, outcome: "error", error: { code: result.errorCode, message: result.message } });
         return result;
       }
 
@@ -661,20 +674,20 @@ export function createConnector(options = {}) {
 
       const integrity = verifyPendingActionIntegrity(entry);
       if (!integrity.ok) {
-        sharedAuditor().record({ action: entry.action, account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: integrity.errorCode, message: integrity.message } });
+        auditor.record({ action: entry.action, account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: integrity.errorCode, message: integrity.message } });
         return integrity;
       }
 
       // Re-run full gate: pending entries store internal accountId, not a selector.
       const account = config.accounts.find((a) => a.enabled && a.accountId === entry.accountId);
       if (!account) {
-        sharedAuditor().record({ action: "email_pending_action_confirm", account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "ACCOUNT_NOT_FOUND", message: "account not found" } });
+        auditor.record({ action: "email_pending_action_confirm", account: entry.accountId, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "ACCOUNT_NOT_FOUND", message: "account not found" } });
         return { ok: false, errorCode: "ACCOUNT_NOT_FOUND", message: "The account for this pending action no longer exists or is disabled." };
       }
 
       // permissionsRef broken → CONFIG_ERROR
       if (account.permissionsSource === "secureStore-broken") {
-        sharedAuditor().record({ action: entry.action, account: account.address, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "CONFIG_ERROR", message: "permissionsRef broken" } });
+        auditor.record({ action: entry.action, account: account.address, purpose: entry.purpose, targetIds, dryRun: false, confirmed: false, outcome: "error", error: { code: "CONFIG_ERROR", message: "permissionsRef broken" } });
         return {
           ok: false,
           errorCode: "CONFIG_ERROR",
@@ -690,7 +703,7 @@ export function createConnector(options = {}) {
           if (e.code === "CONFIRMATION_REQUIRED") {
             // User already confirmed via pendingActionId — proceed.
           } else {
-            sharedAuditor().record({
+            auditor.record({
               action: entry.action,
               account: account.address,
               purpose: entry.purpose,
@@ -709,7 +722,7 @@ export function createConnector(options = {}) {
         }
       } else if (account.permissionsSource !== "secureStore-broken") {
         const message = `Account ${account.accountId} has no permissions configured.`;
-        sharedAuditor().record({
+        auditor.record({
           action: entry.action,
           account: account.address,
           purpose: entry.purpose,
@@ -732,7 +745,7 @@ export function createConnector(options = {}) {
         const { checkProviderScope } = await import("./scope-check.mjs");
         const scopeCheck = checkProviderScope(entry.action, account.provider, scopes);
         if (!scopeCheck.ok) {
-          sharedAuditor().record({
+          auditor.record({
             action: entry.action,
             account: account.address,
             purpose: entry.purpose,
@@ -752,7 +765,7 @@ export function createConnector(options = {}) {
 
       // Dry-run: audit and skip execution
       if (isDryRun(config.policy)) {
-        sharedAuditor().record({
+        auditor.record({
           action,
           account: account.address,
           purpose: entry.purpose,
@@ -772,7 +785,7 @@ export function createConnector(options = {}) {
         const execResult = await executeAction(action, account, targetIds, provEntry.provider, mergedPayload, config);
 
         // Audit
-        sharedAuditor().record({
+        auditor.record({
           action,
           account: account.address,
           purpose: entry.purpose,
@@ -784,7 +797,7 @@ export function createConnector(options = {}) {
 
         return { ok: true, message: "Action confirmed and executed.", result: execResult };
       } catch (e) {
-        sharedAuditor().record({
+        auditor.record({
           action,
           account: account.address,
           purpose: entry.purpose,
@@ -860,17 +873,25 @@ async function executeAction(action, account, targetIds, provider, payload = {},
     case "message.moveToReview":
       if (id) {
         const rl = config.policy.reviewLabel || "Review";
+        const partialResults = [];
         const { label } = await provider.createLabel({ name: rl });
+        partialResults.push({ step: "ensureLabel", ok: true, labelId: label.id });
         await provider.moveMessage({ id, labelId: label.id });
+        partialResults.push({ step: "applyLabel", ok: true, labelId: label.id });
         await provider.removeFromInbox({ id });
+        partialResults.push({ step: "archive", ok: true });
       }
       return { ok: true, action, targetIds };
     case "message.moveToDeletionCandidate":
       if (id) {
         const dl = config.policy.deletionCandidateLabel || "Deletion Candidate";
+        const partialResults = [];
         const { label } = await provider.createLabel({ name: dl });
+        partialResults.push({ step: "ensureLabel", ok: true, labelId: label.id });
         await provider.moveMessage({ id, labelId: label.id });
+        partialResults.push({ step: "applyLabel", ok: true, labelId: label.id });
         await provider.removeFromInbox({ id });
+        partialResults.push({ step: "archive", ok: true });
       }
       return { ok: true, action, targetIds };
     // Labels

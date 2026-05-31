@@ -1,66 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // Provider scope / capability check
+// Scope maps are now centralized in action-registry.mjs.
 // ═══════════════════════════════════════════════════════════════════════════
 
-const GMAIL_SCOPE_MAP = Object.freeze({
-  "message.search": "https://www.googleapis.com/auth/gmail.readonly",
-  "message.get": "https://www.googleapis.com/auth/gmail.readonly",
-  "labels.list": "https://www.googleapis.com/auth/gmail.readonly",
-  "draft.list": "https://www.googleapis.com/auth/gmail.readonly",
-  "draft.get": "https://www.googleapis.com/auth/gmail.readonly",
+import { SCOPE_MAPS } from "./action-registry.mjs";
 
-  "label.create": "https://www.googleapis.com/auth/gmail.modify",
-  "message.move": "https://www.googleapis.com/auth/gmail.modify",
-  "message.removeInbox": "https://www.googleapis.com/auth/gmail.modify",
-  "message.markRead": "https://www.googleapis.com/auth/gmail.modify",
-  "message.markUnread": "https://www.googleapis.com/auth/gmail.modify",
-  "message.star": "https://www.googleapis.com/auth/gmail.modify",
-  "message.unstar": "https://www.googleapis.com/auth/gmail.modify",
-  "message.archive": "https://www.googleapis.com/auth/gmail.modify",
-  "message.moveToReview": "https://www.googleapis.com/auth/gmail.modify",
-  "message.moveToDeletionCandidate": "https://www.googleapis.com/auth/gmail.modify",
-
-  "draft.create": "https://www.googleapis.com/auth/gmail.compose",
-  "draft.replace": "https://www.googleapis.com/auth/gmail.compose",
-  "draft.delete": "https://www.googleapis.com/auth/gmail.compose",
-
-  "message.send": "https://www.googleapis.com/auth/gmail.send",
-  "message.reply": "https://www.googleapis.com/auth/gmail.send",
-  "message.replyAll": "https://www.googleapis.com/auth/gmail.send",
-  "message.forward": "https://www.googleapis.com/auth/gmail.send",
-  "message.trash": "https://www.googleapis.com/auth/gmail.modify",
-  "message.deletePermanent": "https://mail.google.com/",
-});
-
-const GRAPH_SCOPE_MAP = Object.freeze({
-  "message.search": "https://graph.microsoft.com/Mail.Read",
-  "message.get": "https://graph.microsoft.com/Mail.Read",
-  "labels.list": "https://graph.microsoft.com/Mail.Read",
-  "draft.list": "https://graph.microsoft.com/Mail.Read",
-  "draft.get": "https://graph.microsoft.com/Mail.Read",
-
-  "label.create": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.move": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.removeInbox": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.markRead": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.markUnread": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.star": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.unstar": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.archive": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.moveToReview": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.moveToDeletionCandidate": "https://graph.microsoft.com/Mail.ReadWrite",
-
-  "draft.create": "https://graph.microsoft.com/Mail.ReadWrite",
-  "draft.replace": "https://graph.microsoft.com/Mail.ReadWrite",
-  "draft.delete": "https://graph.microsoft.com/Mail.ReadWrite",
-
-  "message.send": "https://graph.microsoft.com/Mail.Send",
-  "message.reply": "https://graph.microsoft.com/Mail.Send",
-  "message.replyAll": "https://graph.microsoft.com/Mail.Send",
-  "message.forward": "https://graph.microsoft.com/Mail.Send",
-  "message.trash": "https://graph.microsoft.com/Mail.ReadWrite",
-  "message.deletePermanent": "https://graph.microsoft.com/Mail.ReadWrite",
-});
+const GMAIL_SCOPE_MAP = SCOPE_MAPS.gmail;
+const GRAPH_SCOPE_MAP = SCOPE_MAPS["microsoft-graph"];
 
 export function checkProviderScope(action, provider, grantedScopes = []) {
   if (provider === "mock") {

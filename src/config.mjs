@@ -12,30 +12,25 @@ import {
 } from "./sequence-matcher.mjs";
 import { normalizePermissions } from "./permissions.mjs";
 import { readSecureStore } from "./secure-store.mjs";
+import { expandHome, resolveConfigPath, readJsonFile, defaultConfigPath as defaultPath } from "./io.mjs";
+import { providerSupportedActions } from "./action-registry.mjs";
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const WORD_CHAR_RE = /[\p{Letter}\p{Number}]/u;
 
-export function expandHome(input) {
-  if (!input || input === "~") {
-    return os.homedir();
-  }
-  if (input.startsWith("~/")) {
-    return path.join(os.homedir(), input.slice(2));
-  }
-  return input;
-}
+// Re-export for backwards compatibility
+export { expandHome } from "./io.mjs";
 
 export function defaultConfigPath() {
-  return process.env.EMAIL_CONNECTOR_CONFIG || "~/.email-connector/accounts.json";
+  return defaultPath();
 }
 
 export function loadConfig(configPath = defaultConfigPath()) {
-  const resolvedPath = path.resolve(expandHome(configPath));
+  const resolvedPath = resolveConfigPath(configPath || defaultPath());
   let parsed;
 
   try {
-    parsed = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
+    parsed = readJsonFile(resolvedPath);
   } catch (error) {
     throw new ConnectorError("Unable to read email connector config.", {
       code: "CONFIG_READ_FAILED",
@@ -198,23 +193,6 @@ export function listPublicAccounts(config) {
       accountSelectorRules: account.accountSelectorRules,
       providerSupportedActions: providerSupportedActions(account.provider)
     }));
-}
-
-function providerSupportedActions(provider) {
-  // Actions the provider adapter actually implements (not necessarily allowed by policy).
-  const actions = [
-    "search", "get",
-    "labels.list", "label.create", "message.move", "message.removeInbox",
-    "message.markRead", "message.markUnread", "message.star", "message.unstar", "message.archive",
-    "message.moveToReview", "message.moveToDeletionCandidate",
-    "draft.create", "draft.list", "draft.get", "draft.replace", "draft.delete",
-    "message.send", "message.reply", "message.replyAll", "message.forward",
-    "message.trash", "message.deletePermanent",
-  ];
-  if (provider === "gmail") {
-    return actions.filter((action) => action !== "message.forward");
-  }
-  return actions;
 }
 
 export function getAccount(config, selector) {

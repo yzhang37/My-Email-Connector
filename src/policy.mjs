@@ -6,49 +6,10 @@ import {
   explainPermissionDenial,
 } from "./permissions.mjs";
 import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
+import { ACTIONS, FORBIDDEN_ACTIONS, isReadAction as isReadActionFromRegistry } from "./action-registry.mjs";
 
-// ── Action registry ────────────────────────────────────────────────────────
-
-export const ACTIONS = Object.freeze({
-  // Labels / folders
-  LABELS_LIST: "labels.list",
-  LABEL_CREATE: "label.create",
-  MESSAGE_MOVE: "message.move",
-  MESSAGE_REMOVE_INBOX: "message.removeInbox",
-
-  // Message organization
-  MESSAGE_MARK_READ: "message.markRead",
-  MESSAGE_MARK_UNREAD: "message.markUnread",
-  MESSAGE_STAR: "message.star",
-  MESSAGE_UNSTAR: "message.unstar",
-  MESSAGE_ARCHIVE: "message.archive",
-  MESSAGE_MOVE_TO_REVIEW: "message.moveToReview",
-  MESSAGE_MOVE_TO_DELETION: "message.moveToDeletionCandidate",
-
-  // Drafts
-  DRAFT_CREATE: "draft.create",
-  DRAFT_LIST: "draft.list",
-  DRAFT_GET: "draft.get",
-  DRAFT_REPLACE: "draft.replace",
-  DRAFT_DELETE: "draft.delete",
-
-  // Send / reply / forward
-  MESSAGE_SEND: "message.send",
-  MESSAGE_REPLY: "message.reply",
-  MESSAGE_REPLY_ALL: "message.replyAll",
-  MESSAGE_FORWARD: "message.forward",
-
-  // Delete / trash
-  MESSAGE_TRASH: "message.trash",
-  MESSAGE_DELETE_PERMANENT: "message.deletePermanent",
-});
-
-// Only raw.request is permanently forbidden — it's a raw provider API escape hatch.
-// send/delete/trash/reply/forward are normal connector actions governed by
-// the per-account permission model (deny > confirm > allow > unset).
-export const FORBIDDEN_ACTIONS = Object.freeze([
-  "raw.request",
-]);
+// Re-export for backwards compatibility
+export { ACTIONS, FORBIDDEN_ACTIONS } from "./action-registry.mjs";
 
 // ── Default policy ─────────────────────────────────────────────────────────
 
@@ -257,7 +218,7 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
 }
 
 export function isReadAction(action) {
-  return [ACTIONS.LABELS_LIST, ACTIONS.DRAFT_LIST, ACTIONS.DRAFT_GET].includes(action);
+  return isReadActionFromRegistry(action);
 }
 
 export function isDryRun(policy) {

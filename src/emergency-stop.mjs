@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ConnectorError } from "./errors.mjs";
-import { expandHome } from "./config.mjs";
+import { expandHome } from "./io.mjs";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Emergency Stop — connector-level kill switch

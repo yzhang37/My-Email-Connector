@@ -1,7 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
 import { ConnectorError } from "./errors.mjs";
-import { expandHome } from "./config.mjs";
+import { expandHome, resolveConfigPath, readJsonFile, writeJsonFile } from "./io.mjs";
 import { normalizeGlobalPermissions, normalizePermissions, resolveEffectivePermissions, checkActionPermission } from "./permissions.mjs";
 
 /**
@@ -255,14 +253,14 @@ function findAccountInRaw(raw, selector) {
 }
 
 function readRawConfig(configPath) {
-  const resolvedPath = path.resolve(expandHome(configPath || "~/.email-connector/accounts.json"));
-  const raw = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
+  const resolvedPath = resolveConfigPath(configPath || "~/.email-connector/accounts.json");
+  const raw = readJsonFile(resolvedPath);
   return { raw, resolvedPath };
 }
 
 function writeRawConfig(configPath, raw) {
-  const resolvedPath = path.resolve(expandHome(configPath || "~/.email-connector/accounts.json"));
-  fs.writeFileSync(resolvedPath, JSON.stringify(raw, null, 2) + "\n", "utf8");
+  const resolvedPath = resolveConfigPath(configPath || "~/.email-connector/accounts.json");
+  writeJsonFile(resolvedPath, raw);
 }
 
 function parseList(value) {
