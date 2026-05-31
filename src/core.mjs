@@ -9,7 +9,7 @@ import {
   isDryRun,
 } from "./policy.mjs";
 import { createProvider } from "./providers/index.mjs";
-import { SecretResolver, publicSecretRef } from "./secrets.mjs";
+import { SecretResolver } from "./secrets.mjs";
 import { actionWrapper } from "./actions.mjs";
 import { sharedAuditor, createIsolatedAuditor } from "./audit.mjs";
 import { buildAccountWarnings } from "./warnings.mjs";
@@ -22,6 +22,7 @@ import {
 import { confirmPendingAction, verifyPendingActionIntegrity } from "./pending-actions.mjs";
 import { COMPOSITE_STEPS } from "./action-registry.mjs";
 import { runCompositeSteps } from "./pipeline.mjs";
+import { publicPolicy, accountHealth } from "./connector-helpers.mjs";
 
 const DEFAULT_EMERGENCY_STOP = Object.freeze({
   assertNotEmergencyStopped: defaultAssertNotEmergencyStopped,
@@ -818,38 +819,6 @@ export function createConnector(options = {}) {
         return { ok: false, errorCode: "EXECUTION_FAILED", message: `Action execution failed: ${e.message}` };
       }
     },
-  };
-}
-
-function publicPolicy(policy) {
-  return {
-    defaultMaxResults: policy.defaultMaxResults,
-    maxResultsLimit: policy.maxResultsLimit,
-    bodyCharLimit: policy.bodyCharLimit,
-    snippetCharLimit: policy.snippetCharLimit,
-    allowAllAccountsSearch: policy.allowAllAccountsSearch,
-    requirePurpose: policy.requirePurpose,
-    dryRun: policy.dryRun || false,
-    reviewLabel: policy.reviewLabel || "Review",
-    deletionCandidateLabel: policy.deletionCandidateLabel || "Deletion Candidate",
-  };
-}
-
-function accountHealth(account) {
-  return {
-    accountId: account.accountId,
-    provider: account.provider,
-    address: account.address,
-    enabled: account.enabled,
-    oauth: account.oauth
-      ? {
-          clientIdConfigured: Boolean(account.oauth.clientId),
-          tenantIdConfigured: Boolean(account.oauth.tenantId),
-          refreshTokenRef: publicSecretRef(account.oauth.refreshTokenRef),
-          clientSecretRef: publicSecretRef(account.oauth.clientSecretRef),
-        }
-      : undefined,
-    mockFile: account.provider === "mock" ? account.mockFile : undefined,
   };
 }
 
