@@ -610,7 +610,9 @@ export function createConnector(options = {}) {
       return {
         emergencyStop: emergencyStop.emergencyStopStatus(),
         configPath: config.path || null,
-        globalRepairWarning: config.policy.globalRepairWarning || null,
+        globalRepairWarning: config.policy.globalRepairWarning
+          ? { code: config.policy.globalRepairWarning.code, message: config.policy.globalRepairWarning.message, writtenToSecureStore: config.policy.globalRepairWarning.writtenToSecureStore }
+          : null,
         accounts: config.accounts.map((a) => ({
           accountId: a.accountId,
           address: a.address,
@@ -718,6 +720,16 @@ export function createConnector(options = {}) {
         const { checkProviderScope } = await import("./scope-check.mjs");
         const scopeCheck = checkProviderScope(entry.action, account.provider, scopes);
         if (!scopeCheck.ok) {
+          sharedAuditor().record({
+            action: entry.action,
+            account: account.address,
+            purpose: entry.purpose,
+            targetIds,
+            dryRun: false,
+            confirmed: false,
+            outcome: "error",
+            error: { code: "PROVIDER_SCOPE_MISSING", message: scopeCheck.error.message },
+          });
           return {
             ok: false,
             errorCode: "PROVIDER_SCOPE_MISSING",

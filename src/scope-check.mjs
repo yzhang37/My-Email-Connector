@@ -29,7 +29,7 @@ const GMAIL_SCOPE_MAP = Object.freeze({
   "message.replyAll": "https://www.googleapis.com/auth/gmail.send",
   "message.forward": "https://www.googleapis.com/auth/gmail.send",
   "message.trash": "https://www.googleapis.com/auth/gmail.modify",
-  "message.deletePermanent": "https://www.googleapis.com/auth/gmail.modify",
+  "message.deletePermanent": "https://mail.google.com/",
 });
 
 const GRAPH_SCOPE_MAP = Object.freeze({

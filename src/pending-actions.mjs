@@ -10,6 +10,14 @@ const pending = new Map();
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
+// Proactive cleanup timer: runs every 60s to purge expired payloads.
+// In test mode (EMAIL_CONNECTOR_TEST) we skip the interval so tests
+// control expiry explicitly through the cleanExpired() call in confirm/confirm.
+if (!process.env.EMAIL_CONNECTOR_TEST) {
+  const cleanupTimer = setInterval(cleanExpired, 60_000);
+  cleanupTimer.unref?.();
+}
+
 /**
  * @typedef {Object} PendingAction
  * @property {string} id
@@ -43,6 +51,8 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
   if (executionPayload.subject != null) sealed._subjectHash = createHash("sha256").update(String(executionPayload.subject)).digest("hex");
   if (executionPayload.body != null) sealed._bodyHash = createHash("sha256").update(String(executionPayload.body)).digest("hex");
   if (executionPayload.to != null) sealed._toHash = createHash("sha256").update(JSON.stringify(executionPayload.to)).digest("hex");
+  if (executionPayload.cc != null) sealed._ccHash = createHash("sha256").update(JSON.stringify(executionPayload.cc)).digest("hex");
+  if (executionPayload.bcc != null) sealed._bccHash = createHash("sha256").update(JSON.stringify(executionPayload.bcc)).digest("hex");
 
   const sealedContent = Object.freeze(sealed);
   const execPayload = Object.freeze({ ...executionPayload });
@@ -62,6 +72,14 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
 
   pending.set(id, entry);
 
+  // Build plan with safe hashes (no raw recipients, subject, or body)
+  const planHashes = {};
+  if (sealed._toHash) planHashes.toHash = sealed._toHash;
+  if (sealed._ccHash) planHashes.ccHash = sealed._ccHash;
+  if (sealed._bccHash) planHashes.bccHash = sealed._bccHash;
+  if (sealed._subjectHash) planHashes.subjectHash = sealed._subjectHash;
+  if (sealed._bodyHash) planHashes.bodyHash = sealed._bodyHash;
+
   return {
     pendingActionId: id,
     expiresAt: entry.expiresAt,
@@ -69,6 +87,7 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
       action: entry.action,
       accountId: entry.accountId,
       targetIds: entry.targetIds,
+      ...planHashes,
     },
   };
 }
@@ -103,8 +122,12 @@ export function confirmPendingAction(pendingActionId) {
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function generateId({ accountId, action, targetIds, createdAt }) {
-  const raw = `${accountId}\0${action}\0${targetIds.join(",")}\0${createdAt}\0${crypto.randomBytes(16).toString("hex")}`;
-  return createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  // 128 bits of random + full SHA-256 → 64 hex + 32 hex = 96 hex chars (384 bits).
+  // The old 8-char / 32-bit bearer token is retired; this is not brute-forceable
+  // within the 5-minute TTL.
+  const nonce = crypto.randomBytes(32).toString("hex");
+  const raw = `${accountId}\0${action}\0${targetIds.join(",")}\0${createdAt}\0${nonce}`;
+  return createHash("sha256").update(raw).digest("hex");
 }
 
 function cleanExpired() {

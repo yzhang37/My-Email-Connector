@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ConnectorError } from "./errors.mjs";
-import { expandHome, loadConfig } from "./config.mjs";
+import { expandHome } from "./config.mjs";
 import { normalizeGlobalPermissions, normalizePermissions, resolveEffectivePermissions, checkActionPermission } from "./permissions.mjs";
 
 /**
@@ -114,8 +114,9 @@ export function permissionsSet(configPath, { accountId, allow, confirm, deny }) 
     perms.allowedActions = uniqAppend(perms.allowedActions || [], parseList(allow));
     perms.confirmationRequired = uniqAppend(perms.confirmationRequired || [], parseList(confirm));
     perms.deniedActions = uniqAppend(perms.deniedActions || [], parseList(deny));
-    if (!writeSecureStore(ref.service, ref.account, perms).ok) {
-      throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
+    const writeResult = writeSecureStore(ref.service, ref.account, perms);
+    if (!writeResult.ok) {
+      throw new ConnectorError(`Failed to write permissions to secure store: ${writeResult.error}${writeResult.reason ? ` — ${writeResult.reason}` : ""}`, { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
   }
@@ -147,8 +148,9 @@ export function permissionsUnset(configPath, { accountId, allow, confirm, deny }
     if (allow) { const s = new Set(parseList(allow)); perms.allowedActions = (perms.allowedActions || []).filter((a) => !s.has(a)); }
     if (confirm) { const s = new Set(parseList(confirm)); perms.confirmationRequired = (perms.confirmationRequired || []).filter((a) => !s.has(a)); }
     if (deny) { const s = new Set(parseList(deny)); perms.deniedActions = (perms.deniedActions || []).filter((a) => !s.has(a)); }
-    if (!writeSecureStore(ref.service, ref.account, perms).ok) {
-      throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
+    const writeResult = writeSecureStore(ref.service, ref.account, perms);
+    if (!writeResult.ok) {
+      throw new ConnectorError(`Failed to write permissions to secure store: ${writeResult.error}${writeResult.reason ? ` — ${writeResult.reason}` : ""}`, { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
   }
@@ -186,8 +188,9 @@ export function permissionsReset(configPath, { accountId }) {
     const ref = account.permissionsRef;
     const { error } = readOrInitKeychainPermissions(ref);
     if (error) throw error;
-    if (!writeSecureStore(ref.service, ref.account, defaults).ok) {
-      throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
+    const writeResult = writeSecureStore(ref.service, ref.account, defaults);
+    if (!writeResult.ok) {
+      throw new ConnectorError(`Failed to write permissions to secure store: ${writeResult.error}${writeResult.reason ? ` — ${writeResult.reason}` : ""}`, { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions reset to default in secure store." };
   }
@@ -211,8 +214,9 @@ export function permissionsRepair(configPath, { accountId }) {
 
   if (account.permissionsRef) {
     const ref = account.permissionsRef;
-    if (!writeSecureStore(ref.service, ref.account, defaults).ok) {
-      throw new ConnectorError("Failed to repair permissions in secure store.", { code: "MIGRATION_FAILED" });
+    const writeResult = writeSecureStore(ref.service, ref.account, defaults);
+    if (!writeResult.ok) {
+      throw new ConnectorError(`Failed to repair permissions in secure store: ${writeResult.error}${writeResult.reason ? ` — ${writeResult.reason}` : ""}`, { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions repaired in secure store." };
   }
@@ -249,7 +253,7 @@ function findAccountInRaw(raw, selector) {
 function readRawConfig(configPath) {
   const resolvedPath = path.resolve(expandHome(configPath || "~/.email-connector/accounts.json"));
   const raw = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
-  return { config: loadConfig(configPath), raw, resolvedPath };
+  return { raw, resolvedPath };
 }
 
 function writeRawConfig(configPath, raw) {
@@ -292,8 +296,9 @@ export function promoteToSecureStore(configPath) {
 
   // 1. Promote global permissions
   if (raw.policy?.permissions && !raw.policy.permissionsRef) {
-    if (!writeSecureStore(GLOBAL_SERVICE, "global", raw.policy.permissions).ok) {
-      return { ok: false, errorCode: "MIGRATION_FAILED", message: "Failed to write global permissions to secure store." };
+    const globalWriteResult = writeSecureStore(GLOBAL_SERVICE, "global", raw.policy.permissions);
+    if (!globalWriteResult.ok) {
+      return { ok: false, errorCode: "MIGRATION_FAILED", message: `Failed to write global permissions to secure store: ${globalWriteResult.error}${globalWriteResult.reason ? ` — ${globalWriteResult.reason}` : ""}` };
     }
     const verify = readSecureStore(GLOBAL_SERVICE, "global");
     if (!verify.ok) {
@@ -309,8 +314,9 @@ export function promoteToSecureStore(configPath) {
     for (const acct of raw.accounts) {
       if (!acct.permissions || acct.permissionsRef) continue;
       const service = `email-connector.permissions.account.${acct.accountId}`;
-      if (!writeSecureStore(service, acct.address || acct.accountId, acct.permissions).ok) {
-        return { ok: false, errorCode: "MIGRATION_FAILED", message: `Failed to write permissions for ${acct.accountId} to secure store.` };
+      const acctWriteResult = writeSecureStore(service, acct.address || acct.accountId, acct.permissions);
+      if (!acctWriteResult.ok) {
+        return { ok: false, errorCode: "MIGRATION_FAILED", message: `Failed to write permissions for ${acct.accountId} to secure store: ${acctWriteResult.error}${acctWriteResult.reason ? ` — ${acctWriteResult.reason}` : ""}` };
       }
       const verify = readSecureStore(service, acct.address || acct.accountId);
       if (!verify.ok) {

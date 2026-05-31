@@ -87,7 +87,7 @@ export function normalizeConfig(parsed, baseDir = process.cwd(), options = {}) {
 
   return {
     version: 1,
-    policy: mergePolicy(parsed.policy),
+    policy: mergePolicy(parsed.policy, { ...options, skipRepairWrite: true }),
     accounts,
     baseDir,
     sequenceMatcher,

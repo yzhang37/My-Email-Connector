@@ -74,18 +74,27 @@ export const DEFAULT_POLICY = Object.freeze({
   deletionCandidateLabel: "Deletion Candidate",
 });
 
-export function mergePolicy(policy = {}) {
+export function mergePolicy(policy = {}, options = {}) {
   const merged = {
     ...DEFAULT_POLICY,
     ...policy,
   };
 
-  // Global permissions: mandatory secure store.
-  const ref = policy.permissionsRef || {
+  // Global permissions: mandatory secure store in normal runtime; memory in tests.
+  const defaultRef = process.env.EMAIL_CONNECTOR_TEST || options.skipSecureStore ? {
+    type: "memory",
+  } : {
     type: "macos-keychain",
     service: "email-connector.permissions.global",
     account: "global",
   };
+  const ref = policy.permissionsRef || defaultRef;
+
+  if (ref.type === "memory" || ref.type === "test-no-secure-store") {
+    merged.permissions = normalizeGlobalPermissions(merged.permissions);
+    merged._permissionsSource = "memory";
+    return merged;
+  }
 
   if (ref.type === "macos-keychain") {
     const result = readSecureStore(ref.service, ref.account);
@@ -95,10 +104,17 @@ export function mergePolicy(policy = {}) {
       // Warn if records had missing fields (repaired silently)
       if (!Array.isArray(result.data.allowedActions) || !Array.isArray(result.data.confirmationRequired) || !Array.isArray(result.data.deniedActions)) {
         // Write repaired record back to secure store.
-        if (!process.env.EMAIL_CONNECTOR_TEST) {
-          writeSecureStore(ref.service, ref.account, merged.permissions);
+        let writeOk = false;
+        if (!process.env.EMAIL_CONNECTOR_TEST && !options.skipRepairWrite) {
+          writeOk = writeSecureStore(ref.service, ref.account, merged.permissions).ok;
         }
-        merged.globalRepairWarning = "Global permissions record had missing fields and was repaired. The repaired record has been written back to secure store.";
+        merged.globalRepairWarning = {
+          code: "GLOBAL_PERMISSIONS_REPAIRED",
+          writtenToSecureStore: writeOk,
+          message: writeOk
+            ? "Global permissions record had missing fields and was repaired. The repaired record has been written back to secure store."
+            : "Global permissions record had missing fields and was repaired in-memory. The repaired record could NOT be written back to secure store.",
+        };
       }
     } else if (result.error === "NOT_FOUND") {
       // Global permissions record not found. Use empty template in-memory.

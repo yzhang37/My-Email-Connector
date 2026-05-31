@@ -906,8 +906,9 @@ Actions:
   actor.
 - Removed delete-before-add from the Emergency Stop Keychain writer and added
   explicit `EMERGENCY_STOP_PERSIST_FAILED` failure codes.
-- Added fake persistence-failure regression tests that do not use the
-  Emergency Stop Keychain record.
+- Added memory-isolated Emergency Stop controller tests, fake
+  persistence-failure regressions, and an action-wrapper injection regression
+  so tests do not depend on the operator's real Emergency Stop Keychain state.
 - Updated `PLAN.md`, `Per-Account Permissions Plan.md`, and `DONE.md` to remove
   stale Emergency Stop, replyAll, CLI-confirm, and test-count claims.
 
@@ -918,24 +919,29 @@ Observation path and harness side effects:
   2; no Keychain record was read or written by that grounding action.
 - `node --check` was run for edited modules and then for all `src`, `bin`, and
   `test` `.mjs` files; syntax checks do not execute connector code.
-- `node test/run-tests.mjs --grep "emergency stop core:"` ran only the new fake
-  Emergency Stop core tests. Those tests use a non-macOS permissionsRef type to
-  avoid global secure-store reads/writes and inject a fake Emergency Stop API,
-  so they do not touch the Emergency Stop Keychain record.
-- `npm run validate` was run with user-approved escalation because the existing
-  full suite writes the macOS Keychain Emergency Stop record. It also exercises
-  the current secure-store-backed permissions paths used by existing tests.
+- An intermediate `npm run validate` attempt failed because the operator's real
+  Emergency Stop Keychain record was enabled before early search/sample tests.
+  That was a validation-harness dependency on external state, not evidence of a
+  product regression, and it triggered the memory-isolated test refactor.
+- `node test/run-tests.mjs --grep "emergency stop"` ran the memory-isolated
+  Emergency Stop tests and MCP/core regressions; it does not touch the
+  Emergency Stop Keychain record.
+- Final `npm run validate` was run with user-approved escalation because the
+  current suite can still read or initialize the global permissions Keychain
+  record through existing config normalization paths.
 - No live Gmail/Microsoft Graph/OAuth calls were made.
 
 Result:
 
-- `npm run validate` passed: 116 tests.
+- `npm run validate` passed: 117 tests.
 - Emergency Stop enable/disable audit no longer records false success on
   persistence failure.
 - CLI attribution reaches Emergency Stop state as `enabledBy: "cli"` and audit
   actor as `cli`.
 - Emergency Stop Keychain writes no longer delete the old record before the
   update attempt.
+- Emergency Stop tests no longer depend on the operator's real Emergency Stop
+  Keychain state.
 - Remaining repository-wide gaps are narrowed to live Gmail/Microsoft Graph
   write validation, secure-store permissions management write-failure/admin
   tests, warning output shape unification, production audit persistence, and
@@ -1123,8 +1129,8 @@ Observation path and harness side effects:
 
 - Source/document inspection used `rg`, `sed`, and direct file reads.
 - `npm run validate` was rerun with user-approved escalation because the
-  existing full suite writes the macOS Keychain Emergency Stop record and uses
-  current secure-store-backed permissions paths.
+  current full suite can read or initialize the global permissions Keychain
+  record through existing config normalization paths.
 - The offline demo smoke command was run with user-approved escalation because
   loading the demo config can read or initialize the global permissions
   Keychain record. It used the mock provider only; no live Gmail/Microsoft
@@ -1132,7 +1138,7 @@ Observation path and harness side effects:
 
 Result:
 
-- `npm run validate` passed: 116 tests.
+- `npm run validate` passed: 117 tests.
 - The offline demo smoke command returned one mock result for account selector
   `demo` and query `contract`.
 - Gmail setup now creates an immediately usable explicit selector rule based on
@@ -1286,6 +1292,45 @@ Result:
 - `HIGH_RISK_ACTION_TODO.md` now tracks the pending confirmation, audit,
   provider semantics/scope, secure-store, surface documentation, and validation
   follow-up items as unchecked checklist entries.
+
+## 2026-05-31 - Whole Repository Legacy/Unused Surface Audit
+
+Context:
+
+- User asked for a whole-repository pass to find remaining compatibility-only,
+  obsolete, stale, or unused surfaces, with no compatibility requirement for
+  unused experimental behavior.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and checked current
+  worktree status.
+- Scanned all repository files with `rg --files`, `git ls-files --others`, and
+  broad keyword searches for legacy/compatibility/stale/unused/future/deferred
+  language.
+- Cross-checked code references for exported functions, old selector fields,
+  old policy fields, confirmation paths, warning output fields, provider
+  capability metadata, secure-store write paths, MCP schemas, CLI command
+  branches, tests, long-lived docs, and checklist documents.
+
+Observation path and harness side effects:
+
+- Static source/document inspection only.
+- No live Gmail/Microsoft Graph/OAuth calls, Keychain reads/writes, mailbox
+  mutation, validation harness execution, or provider execution were performed.
+- One documentation grep used an invalid glob and exited with an error after
+  printing partial matches; the relevant searches were repeated with valid
+  paths before using the findings.
+
+Result:
+
+- Confirmed multiple cleanup clusters: legacy `alias`/`accountNames` selector
+  compatibility, obsolete `writeAllowlist`/global `requiresConfirmation`
+  surfaces, no-op direct `confirm` plumbing, split `warnings`/`_warnings`
+  output, dead exports, unreachable CLI branches, stale provider capability
+  metadata, unused provider methods, stale read-only/old-selector docs, stale
+  checklist entries, deprecated `New Plan.md`, and secure-store/pending-action
+  drift items that are already tracked but not closed.
 
 ## 2026-05-31 - Documentation Drift Refresh
 
@@ -1626,3 +1671,316 @@ Result:
 - 非 macOS 后备文件损坏也会 fail-closed。
 - 测试模式 Emergency Stop 使用内存状态，不再因 EMAIL_CONNECTOR_TEST
   隔离而破坏旧测试。
+
+## 2026-05-31 - email_audit_list 诊断绕过闭环
+
+背景：
+
+- 用户产品决策：`email_audit_list` 在 Emergency Stop 开启后允许读取，
+  作为诊断端点。理由是 Emergency Stop 的目标是阻断邮箱访问和变更，
+  不应让管理员失明；audit 是事故诊断材料。
+
+动作：
+
+- 将 `email_audit_list` 加入 `src/emergency-stop.mjs` 的 `bypassTools`
+  列表（与 `email_connector_status`、`email_emergency_stop_enable` 并列）。
+- 新增 `email_audit_list bypasses emergency stop` 回归测试：验证 ES
+  开启时 `email_audit_list` 可正常返回 entries、`email_labels_list`
+  仍被 `CONNECTOR_EMERGENCY_STOP` 拦截。
+- 更新 `ERROR_EMERGENCY_STOP.md`：6 个问题全部闭环，标记为已完成。
+
+观察路径和工具副作用：
+
+- 源码编辑和测试验证。
+- `node test/run-tests.mjs --grep "audit_list bypasses"` 通过。
+- `npm run validate` 全部 117 个测试通过。
+- 没有访问 Gmail、Microsoft Graph、OAuth、真实 Keychain、提供方或
+  邮箱状态。
+
+结果：
+
+- `ERROR_EMERGENCY_STOP.md` 全部 6 个问题已修复闭环。
+- 急诊断端点白名单：`email_connector_status`、`email_emergency_stop_enable`、
+  `email_audit_list`。
+- 其余所有邮箱命令在 ES 开启时均被 `CONNECTOR_EMERGENCY_STOP` 拦截并审计。
+
+## 2026-05-31 - FIRST_RUN_ISSUES 假阳性复查
+
+背景：
+
+- 用户要求重新查看 `FIRST_RUN_ISSUES.md` 中哪些条目是假阳性。
+
+动作：
+
+- 重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、当前 git 状态和
+  `FIRST_RUN_ISSUES.md`。
+- 逐项核对 `src/policy.mjs`、`src/emergency-stop.mjs`、`src/config.mjs`、
+  `src/permissions-cli.mjs`、`src/secure-store.mjs`、`src/cli.mjs`、
+  `test/run-tests.mjs`、`PLAN.md` 和 `Per-Account Permissions Plan.md`。
+- 将 `FIRST_RUN_ISSUES.md` 第 4 项从真正未完成改为误报未完成，因为当前
+  Emergency Stop 首次运行写入失败已经 fail-closed。
+
+观察路径和工具副作用：
+
+- 静态源码/文档检查和文档编辑。
+- 一次 `rg` 查询因引号错误失败，未作为证据；随后用修正后的查询重新核对。
+- 没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、
+  Microsoft Graph、OAuth、提供方或邮箱状态。
+
+结果：
+
+- 当前确认的 FIRST RUN 假阳性是第 1、4、5、8 项。
+- 第 4 项是本次新增确认的假阳性：`src/emergency-stop.mjs` 会检查
+  `writeToKeychain(empty)` 结果，失败时返回 `first-run-write-failed` 并
+  fail-closed。
+- 其余未勾条目仍有当前源码或文档证据支撑，暂不改成假阳性。
+
+## 2026-05-31 - FIRST_RUN_ISSUES 去除硬折行
+
+背景：用户指出 `FIRST_RUN_ISSUES.md` 不应使用人工硬换行。
+
+动作：将 `FIRST_RUN_ISSUES.md` 改为没有 manual line wrapping 的样式，保留原有中文内容、勾选状态和真假分类语义。
+
+观察路径和工具副作用：文档编辑和 diff 检查；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、提供方或邮箱状态。
+
+结果：`FIRST_RUN_ISSUES.md` 的段落和 checklist 条目不再按固定列宽手动换行。
+
+## 2026-05-31 - AGENTS 换行规则补充
+
+背景：用户要求把新增内容默认不做 manual line wrapping、已有内容保持原换行风格的规则写入项目 agent 规则文件；根据项目既有规则，`AGENT.md` 视为 `AGENTS.md` 的误称，不创建 `AGENT.md`。
+
+动作：在 `AGENTS.md` 的 Documentation Discipline 下新增 Line Wrapping Discipline，记录新增内容默认自然长行、已有内容保持原 manual line wrapping 风格不变。
+
+观察路径和工具副作用：文档编辑和 diff 检查；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、提供方或邮箱状态。
+
+结果：换行风格规则已写入 `AGENTS.md`；本次没有创建 `AGENT.md`。
+
+## 2026-05-31 - FIRST_RUN_ISSUES 完成状态复查
+
+背景：用户询问 `FIRST_RUN_ISSUES.md` 中哪些条目真修完、哪些没修完。
+
+动作：基于当前 `FIRST_RUN_ISSUES.md`、`src/policy.mjs`、`src/config.mjs`、`src/permissions-cli.mjs`、`src/cli.mjs`、`src/secure-store.mjs`、`src/emergency-stop.mjs`、`test/run-tests.mjs`、`PLAN.md` 和 `Per-Account Permissions Plan.md` 的静态证据整理完成状态；没有修改 `FIRST_RUN_ISSUES.md`。
+
+观察路径和工具副作用：静态源码/文档检查和本实验记录追加；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、提供方或邮箱状态。
+
+结果：确认真修完的是第 1、4、5、8 项；本次复查新增的 3 项和第 2、3、6、7、9 项仍未修完。
+
+## 2026-05-31 - FIRST_RUN_ISSUES “新增”说法复查
+
+背景：用户质疑 `FIRST_RUN_ISSUES.md` 里的“本次复查新增”是否真是新问题，要求确认这些问题是否已经在其他文档和 `EXPERIMENTS.md` 中重复出现过。
+
+动作：用定向 `rg` 搜索核对 `FIRST_RUN_ISSUES.md` 三条“新增”项在 `EXPERIMENTS.md`、`RESOURCE_WARNING.md`、`HIGH_RISK_ACTION_TODO.md`、`PLAN.md` 和相关源码中的既有记录，并重新读取当前 `src/policy.mjs`、`src/config.mjs`、`src/cli.mjs`、`src/permissions-cli.mjs`、`test/run-tests.mjs` 的实现状态。
+
+观察路径和工具副作用：静态源码/文档检查和文档编辑；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、提供方或邮箱状态。
+
+结果：确认“本次复查新增”这个标题不准确：权限 CLI 提前加载 runtime config、global repair warning 准确性、测试/validation Keychain 隔离都已经在 `RESOURCE_WARNING.md`、`HIGH_RISK_ACTION_TODO.md`、`PLAN.md` 或 `EXPERIMENTS.md` 中有过同义记录。已将 `FIRST_RUN_ISSUES.md` 标题改为“复查归并项（非全新发现）”，并按当前源码把已修复的归并项勾选；当前 `FIRST_RUN_ISSUES.md` 只剩第 3 项和第 6 项未完成。
+
+## 2026-05-31 - HIGH_RISK_ACTION_TODO “无法修理”原因排查
+
+背景：用户询问 `HIGH_RISK_ACTION_TODO.md` 里有一个任务被 Coder 说没办法修理，要求查看原因。
+
+动作：重新读取 `HIGH_RISK_ACTION_TODO.md`、`PLAN.md`、`Per-Account Permissions Plan.md`、`EXPERIMENTS.md` 和相关高风险实现文件，搜索 “Coder”、“无法修”、“cannot fix”、“blocked”等标记，并核对 pending action、scope check、Gmail provider、Microsoft Graph provider 和 confirm 执行路径。
+
+观察路径和工具副作用：静态源码/文档检查、`rg` 搜索、`nl`/`sed` 行号读取和 diff 检查；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、提供方或邮箱状态。
+
+结果：没有在仓库里找到 Coder 写下的“无法修理”显式标记；当前最像“不能本地修完”的是 `HIGH_RISK_ACTION_TODO.md` 中真实 OAuth setup 下的 Gmail/Microsoft Graph live validation 条目，因为它们需要外部真实账号、OAuth scope/refresh token、网络和可能会产生真实邮箱副作用的测试环境，属于验证/外部事实闭环，不是仓库内代码修改可以单独完成的修复。
+
+## 2026-05-31 - 全仓库文档漂移扫尾
+
+背景：用户要求继续查看全仓库文档里还有哪些漂移点，并且只修文档不一致。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md` 和近期 `EXPERIMENTS.md`，用静态搜索、CLI help 和当前源码状态核对 README、架构文档、OAuth onboarding、skill、安全文档、计划文档、TODO/警告清单中的当前行为描述。更新了当前行为文档中的 selector、write path、per-account permission、Emergency Stop bypass、global permissions first-run、test count 和 CLI surface 说法；历史记录保留历史事实，只通过顶部状态说明或 superseded/closed notes 区分。
+
+观察路径和工具副作用：运行了 `rg` 定向 stale-text 搜索、`rg -c '^test\\(' test/run-tests.mjs`、`node ./bin/email-connector.mjs --help`、`sed`/diff 检查和文档编辑。没有运行 live Gmail、Microsoft Graph、OAuth 或真实邮箱操作。没有运行 `npm run validate`；原因是本轮只改文档，且当前项目文档仍记录 full validation 可能读取操作者真实 macOS Keychain global permissions 路径，静态验证足以回答本轮“文档是否还漂移”的问题。
+
+结果：当前命令声明数量为 116；CLI help 已显示 read、labels/folders、organization、drafts、audit、send/reply/reply-all/forward/trash/delete-permanent、Emergency Stop、confirm 和 Gmail setup；定向 stale-text 搜索没有再命中当前文档中的旧 112-test、alias compatibility、read-only-only、no write path、旧 OAuth automation 状态、global permissions first-run 写入空模板或 Emergency Stop 唯一绕过清单说法。剩余 `writeAllowlist`、`accountNames`、117-test 等命中属于历史记录或明确标注的待清理代码/输出残留，不再作为当前文档目标行为。
+
+## 2026-05-31 - Coder “部分问题修不了”说法复查
+
+背景：用户粘贴了 Coder 对 `RESOURCE_WARNING.md` 剩余项的说明，询问为什么说有些问题修不了。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、附件文本、`RESOURCE_WARNING.md`、`HIGH_RISK_ACTION_TODO.md`、`FIRST_RUN_ISSUES.md`、`REPOSITORY_DRIFT_TODO.md`，并静态核对 `src/actions.mjs`、`src/pending-actions.mjs`、`src/core.mjs`、`src/scope-check.mjs`、`src/secure-store.mjs`、Gmail 和 Microsoft Graph provider 相关实现。
+
+观察路径和工具副作用：本次只做静态读取和文档追加；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。当前工作树存在大量已修改文件，判断基于读取时的当前工作树内容；若另一个 Coder 同时继续改文件，清单状态可能继续变化。
+
+结果：附件中的说法不是“技术上绝对无法修”，而是把剩余项分成外部事实需要 grounding、高风险安全边界改动较大、架构项需要设计决策三类。静态复查还发现部分 `RESOURCE_WARNING.md` / `HIGH_RISK_ACTION_TODO.md` 条目已经被当前源码部分实现但清单仍未勾选，例如 pending id 强化、plan hash、`cc`/`bcc` 迁移到 execution payload、confirm-time payload hash 校验、secure-store 写入 helper 的 delete-before-add 移除等；因此下一步应先把 MD 中“已实现但未验证/未关项”和“仍未实现/需外部验证/需架构决策”的状态拆开，而不是笼统接受“修不了”。
+
+## 2026-05-31 - Gmail Scope 旧阻塞项重定向
+
+背景：用户指出 `PLAN.md` 和 `EXPERIMENTS.md` 早已记录接受 configured-scope preflight + actual provider failure 的三层诊断模型，不应再把 Gmail permanent-delete scope 官方事实扫成“修不了”的 blocker。
+
+动作：重新核对 `PLAN.md` 中 2026-05-30 决策和风险说明，搜索 `RESOURCE_WARNING.md`、`HIGH_RISK_ACTION_TODO.md`、`REPOSITORY_DRIFT_TODO.md`、`PLAN.md`、`EXPERIMENTS.md` 中的 Gmail scope / configured-scope / live granted-scope 相关表述。更新 `RESOURCE_WARNING.md` 和 `HIGH_RISK_ACTION_TODO.md`，关闭“必须查官方 Gmail scope 才能修”的旧阻塞表述，改为按既定设计记录：本地只做 configured-scope preflight，真实 Gmail 授权失败由 provider 返回安全化错误；若保留静态映射，后续只需普通回归测试防止文档和本地表漂移。
+
+观察路径和工具副作用：本次只做静态文档核对和文档编辑；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：`PLAN.md` 本来写清楚了上位决策，但本会话前面写入/固化 `RESOURCE_WARNING.md` 和 `HIGH_RISK_ACTION_TODO.md` 时没有把该决策正确下沉，反而保留了“必须查官方 Gmail scope 才能修”的旧 blocker 表述，导致后续扫清单时绕过 PLAN 决策重新把它当成外部事实 blocker。这是本会话的记录错误，不是项目上位决策缺失。清单现已改成与 PLAN 一致；live Gmail/Microsoft Graph validation 仍是单独的真实环境验证项，不再和本地 scope preflight 混为一谈。
+
+## 2026-05-31 - Pending Confirmation 历史记录核对
+
+背景：用户追问 pending confirmation 安全边界是否在最早的 `PLAN.md` 里讨论过，以及 `EXPERIMENTS.md` 是否记录过用户说过这个问题。
+
+动作：用 `git log --reverse -- PLAN.md` 和 `git show` 查看 `PLAN.md` 的第一版和第一版有实质产品内容的版本；用 `git log -S` 和 `rg` 搜索 `pending`、`confirmation`、`safe confirmation binding`、`raw draft content`、`confirmation/audit target binding` 等词在 `PLAN.md` / `EXPERIMENTS.md` 中出现的历史和当前记录。
+
+观察路径和工具副作用：只做 git 历史读取、静态搜索和本实验记录追加；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：字面最早的 `PLAN.md`（初始提交）只是模板，写着 Unknown / Pending user decision，没有 pending confirmation 设计。第一版有实质产品内容的 `PLAN.md`（2026-05-30 `Phase 7: promote-to-secure-store CLI command`）已经写入 two-layer pending confirmation 设计：safe confirmation binding + private execution payload、hash、TTL、single-use、raw payload 不进入 MCP/CLI/audit/config/logs。`EXPERIMENTS.md` 早期记录过 confirmation gate 和 boolean confirmation UX caveat，随后多次记录 pending-action confirmation 不完整、raw draft content、multi-target confirmation/audit binding 等问题；2026-05-31 还记录用户要求把 pending-confirmation issues 写入高风险 TODO。
+
+## 2026-05-31 - Delete 权限与 Pending Confirmation 关系澄清
+
+背景：用户指出每个邮箱可以通过权限配置禁止删除，因此不能把 pending confirmation 说成删除风险的唯一防线。
+
+动作：静态核对 `src/policy.mjs`、`src/permissions.mjs`、`src/actions.mjs`、`src/core.mjs`、`test/run-tests.mjs` 和 `PLAN.md` 中 delete/trash、`allowedActions`、`deniedActions`、`confirmationRequired`、`PERMISSION_DENIED`、`CONFIRMATION_REQUIRED` 相关代码和测试。
+
+观察路径和工具副作用：只做静态源码/测试读取和本实验记录追加；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：用户判断正确。`message.trash` 和 `message.deletePermanent` 是普通 connector actions，先经过 per-account permission model；`deniedActions` 优先级高于 `confirmationRequired` 和 `allowedActions`，未 allow 且未 confirm 的 unset action 会 `PERMISSION_DENIED`。Pending confirmation 不是替代“禁止删除权限”的安全门，而是在权限决策为 `CONFIRM` 时绑定 target/payload、阻止确认内容与执行内容漂移、保护 raw payload 不进入公开输出、并记录确认/执行 audit。
+
+## 2026-05-31 - PLAN 三层防护内容压缩
+
+背景：用户要求压缩 `PLAN.md` 中 pending confirmation / 三层防护相关内容，删除过时部分；用户同时指出三层防护仍然存在，per-account permissions 可以直接禁止某个邮箱删除。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md` 和近期 `EXPERIMENTS.md`，核对 `src/policy.mjs`、`src/permissions.mjs` 中权限决策顺序，以及 `src/actions.mjs` / `src/core.mjs` 中 pending confirmation 和 provider execution 路径。更新 `PLAN.md`：把重复的 high-risk/pending/scope 段落压缩为三层安全模型，移除旧 allowlist 作为活动模型的说法，明确 provider scope 只做 configured-scope preflight，真实 provider 授权失败不是本地 scope-mapping blocker。
+
+观察路径和工具副作用：文档编辑和静态源码核对；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：`PLAN.md` 现在把写操作/高风险动作表述为三层安全模型：per-account permissions 先产生 DENY/CONFIRM/ALLOW，pending confirmation 只在权限决策为 `CONFIRM` 时出现，provider capability/scope/execution errors 位于最后一层；并保留 raw provider request 永久禁止的边界。修正时还发现并避免了一个容易误写的说法：当前代码中 `confirmationRequired` 是权限决策的一种，不是 `allowedActions` 的附加 modifier。
+
+## 2026-05-31 - FIRST RUN 源码复查去重
+
+背景：用户要求再次认真检查所有源代码，确认是否还有 FIRST RUN 相关问题，而且不能是任何已有文档里已经提出过的重复问题。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和 `FIRST_RUN_ISSUES.md`，静态检查 `src/gmail-setup.mjs`、`src/config.mjs`、`src/policy.mjs`、`src/secure-store.mjs`、`src/secrets.mjs`、`src/emergency-stop.mjs`、`src/permissions-cli.mjs`、`src/cli.mjs`、`src/core.mjs`、`src/actions.mjs`、`src/pending-actions.mjs`、provider、MCP server、测试和配置样例；随后用 `rg` 在现有 Markdown 文档、测试和源码注释中反查 first-run/bootstrap/Keychain/Gmail setup/NO_ACCOUNTS/INVALID_ACCOUNT_ID/orphan/partial/transaction/rollback 等同义记录。
+
+观察路径和工具副作用：运行了一个只写临时目录并自动删除的 Node 探针，设置 `EMAIL_CONNECTOR_TEST=1`，验证 `upsertGoogleOAuthClientConfig()` 可产生 `accounts: []` 且 `loadConfig()` 报 `NO_ACCOUNTS`，以及 `upsertGmailAccountConfig({ accountId: "x" })` 可写出随后被 `loadConfig()` 拒绝的 `INVALID_ACCOUNT_ID` 配置；没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：新增 3 个现有文档未见同义记录的 FIRST RUN/Gmail setup 问题到 `FIRST_RUN_ISSUES.md`：OAuth profile 首次写入可能留下 zero-account invalid config；Gmail setup 未在写持久状态前复用 runtime account/ref 校验；Gmail setup Keychain secret 写入和 config 写入不是可验证事务，失败或中断可能留下孤立或不可用的 Keychain/config 组合。既有 global permissions/Emergency Stop/permissions CLI/test isolation 项均已有文档记录或已在当前 `FIRST_RUN_ISSUES.md` 分类，未作为新问题重复加入。
+
+## 2026-05-31 - Gmail Setup Keychain 命名与覆盖风险复核
+
+背景：用户追问如果首次创建账号失败，下一次重新创建并覆盖上次相关 Keychain 记录到底有什么问题，要求回到代码调用链判断。
+
+动作：重新读取 `src/gmail-setup.mjs` 中 `runGmailSetup()`、`upsertGmailAccountConfig()`、`createNewGoogleOAuthClient()`、`upsertGoogleOAuthClientConfig()`、`readOrCreateConfig()`、`writeConfig()` 和 `storeKeychainSecret()` 的调用顺序与 Keychain service/account 命名。
+
+观察路径和工具副作用：静态源码读取和本实验记录追加；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：refresh token 的同名重跑会通过 `security add-generic-password -U` 覆盖同一个 `email-connector.<accountId>.refresh-token` / Gmail address 记录，这个子场景问题较小；但 OAuth client secret 使用共享 profile 名 `email-connector.oauth.gmail.<profileName>.client-secret` / `oauth`，`createNewGoogleOAuthClient()` 会先写 Keychain 再写 profile config，因此如果重用 `main` 等已有 profile 并在后续配置写入或账号 upsert 前失败，可能把已有账号仍依赖的 client secret 提前替换掉。refresh token 路径仍存在“先写 Keychain、再写 config”的半成功残留风险，但不会在 accountId/address 完全相同时形成多条残留。
+
+## 2026-05-31 - OAuth Profile 同名语义复核
+
+背景：用户追问配置文件是否允许两个同名 OAuth profile，要求查看逻辑。
+
+动作：读取 `src/gmail-setup.mjs` 的 `listGoogleOAuthClients()`、`upsertGoogleOAuthClientConfig()`、`resolveGoogleOAuthClient()` 和 `createNewGoogleOAuthClient()`；用只写临时目录并自动删除的 Node 探针连续两次 upsert `name: "main"`，观察最终配置。
+
+观察路径和工具副作用：临时目录文件写入/删除和静态源码读取；没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：`oauthClients.gmail` 是对象而不是数组，正常配置中不会有两个同名 saved profile 同时存在；同名 upsert 会覆盖同一个 key，探针结果只剩一个 `main`，且 `clientId` 是第二次写入的值。剩余风险不是“两个同名 profile 并存”，而是“同名 profile 可被无确认覆盖，且对应 Keychain service 名也相同”。
+
+## 2026-05-31 - Gmail Setup 冗余存储修复对 FIRST RUN 10-12 的影响判断
+
+背景：用户询问如果理论上解决 OAuth client/profile 与 account 之间的冗余存储问题，`FIRST_RUN_ISSUES.md` 新增的 10、11、12 三项是否还会存在。
+
+动作：重新读取 `src/gmail-setup.mjs` 的 setup 调用顺序、profile/account 写入函数、Keychain 写入函数，以及 `src/config.mjs` 的 `NO_ACCOUNTS` / `INVALID_ACCOUNT_ID` 校验和 `src/secrets.mjs` 的 secret ref 校验。
+
+观察路径和工具副作用：静态源码读取和本实验记录追加；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：单纯消除 account 里复制 `clientId` / `clientSecretRef` 的冗余不能自动关闭 10、11、12。第 10 项仍取决于是否把 profile 写入延后到账号一起提交，或让 zero-account profile-only config 成为合法状态；第 11 项仍需要 setup 在持久化前复用 runtime 校验或等价输入校验；第 12 项只会缓解 “account 复制旧 clientId 但共享 secret ref 被替换” 这一子风险，Keychain 先写、config 后写、失败无受控边界的问题仍然存在。
+
+## 2026-05-31 - Gmail Setup First-Run 修复禁止 Transaction
+
+背景：用户接受先校验、先准备最终 config、最后提交 Keychain/config 并处理失败的总体方向，但明确补充不允许上 Transaction，不希望写 Transaction。
+
+动作：更新 `PLAN.md` 的用户决策，修正 `FIRST_RUN_ISSUES.md` 第 12 项措辞，避免把问题描述误读成要实现 transaction layer；保留本次实验记录。
+
+观察路径和工具副作用：文档编辑和静态上下文复核；没有修改源码，没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：后续修 Gmail setup first-run 问题的约束已记录：不引入 Transaction/transaction 抽象，不做事务层或 rollback framework；优先采用前置校验、最终配置预构造、尽量延后或减少 Keychain 写入、明确失败报告或清理提示。
+
+## 2026-05-31 - REPOSITORY_DRIFT_TODO 中文化
+
+背景：用户要求把 `REPOSITORY_DRIFT_TODO.md` 变成中文。
+
+动作：将 `REPOSITORY_DRIFT_TODO.md` 的标题、说明、条目和验证备注翻译为中文，并保留文件中已有的 `[x]` / `[ ]` 状态。
+
+观察路径和工具副作用：文档翻译和本实验记录追加；没有运行验证流程，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：`REPOSITORY_DRIFT_TODO.md` 现在是中文清单，既有勾选状态未被重置。
+
+## 2026-05-31 - Gmail Setup FIRST RUN 10-12 源码修复
+
+背景：用户确认还没有写代码，要求把 `FIRST_RUN_ISSUES.md` 第 10、11、12 项和 Unit Tests 一起修复，并明确不允许引入 Transaction/transaction 抽象。
+
+动作：修改 `src/gmail-setup.mjs`，让新 OAuth client profile 在内存中作为 `pendingOAuthClient` 保留到 OAuth token exchange 之后，由 `finishGmailSetup()` 一次性构造最终 config；写入前校验 accountId、address、OAuth client id、Keychain refs 和 runtime Gmail account 形状；拒绝单独保存 profile-only zero-account 配置；拒绝新建 profile 覆盖已有 saved profile 或复用旧账号正在使用的 client-secret Keychain ref；先写只含 secret ref 的临时 config，再写 Keychain secrets，最后 rename 提交 config；Keychain 部分成功后失败会清理临时文件并抛出 `GMAIL_SETUP_PARTIAL_SECRET_WRITE`，safeDetails 只列安全 Keychain refs。修改 `test/run-tests.mjs` 增加 Gmail setup first-run 回归测试，并修改 `src/pending-actions.mjs` 给清理 interval 加 `unref()`，避免 ESM import 阶段启动的 timer 阻止测试进程退出。
+
+观察路径和工具副作用：先运行 `node --check src/gmail-setup.mjs` 和 `node test/run-tests.mjs --grep "Gmail setup"`；前两次定向测试均已打印通过结果但因 `src/pending-actions.mjs` 的未 unref interval 没有退出，使用 escalated `pkill -f "node test/run-tests.mjs --grep Gmail setup"` 结束对应测试子进程。修复 interval 后，`node --check src/gmail-setup.mjs`、`node --check src/pending-actions.mjs`、`node test/run-tests.mjs --grep "Gmail setup"` 均正常退出；随后运行 `npm run validate`。
+
+结果：`npm run validate` 成功通过 129 个测试。验证覆盖 Gmail setup auth URL、secret ref-only config、accountId selector、pending reusable OAuth profile、拒绝覆盖 existing OAuth profile、拒绝 profile-only first-run config、写入前账号输入校验、部分 Keychain 写失败报告和 existing-account OAuth client derive。没有运行真实 Gmail OAuth、Microsoft Graph/provider 调用或真实 Keychain 写入；Gmail setup Keychain 行为通过 fake `storeSecret` 验证。
+
+## 2026-05-31 - Gmail Setup FIRST RUN 10-12 修复纠偏复验
+
+背景：用户询问为什么 `src/gmail-setup.mjs` 仍有旧逻辑残留；复查确认此前“验证已通过”的结论和当前磁盘源码状态发生错位，不能把文档和测试状态当成最终源码证据。
+
+动作：重新补齐 `src/gmail-setup.mjs` 的完整 first-run 修复：导出 `finishGmailSetup()`，让新 OAuth client profile 只在内存中 pending，token exchange 后统一构造最终 config，写入前校验 account/profile/secret ref，拒绝 profile-only first-run config，拒绝覆盖已有 saved OAuth profile 或复用旧账号 client-secret Keychain ref，先写临时 config 再写 Keychain secrets，最后 rename 提交 config，部分 Keychain 写入失败时清理临时 config 并返回 `GMAIL_SETUP_PARTIAL_SECRET_WRITE`。同时补回 `src/policy.mjs` / `src/config.mjs` 的测试 memory permissionsRef 和 `skipRepairWrite` 行为，使全套验证不读全局 permissions Keychain；补 `src/core.mjs` confirm-time provider scope failure audit，恢复现有高风险回归测试。
+
+观察路径和工具副作用：先运行 `node --check src/gmail-setup.mjs` 和 `node test/run-tests.mjs --grep "Gmail setup"`，通过 9 个 Gmail setup 测试；首次完整 `npm run validate` 失败于全局 permissions secure-store 读取，定位为 `mergePolicy()` 不认识 `permissionsRef: { type: "memory" }` 的当前工作树回退；修复后运行 `node --check src/gmail-setup.mjs`、`node --check src/policy.mjs`、`node --check src/config.mjs`、14 个定向测试通过；第二次完整 `npm run validate` 只剩 confirm-time scope audit 回归失败；补 audit 后运行 `node --check src/core.mjs` 和该定向测试通过；最终 `npm run validate` 通过。
+
+结果：最终 `npm run validate` 成功通过 129 个测试。当前源码、测试和 `FIRST_RUN_ISSUES.md` 第 10、11、12 项状态一致；没有运行真实 Gmail OAuth、Microsoft Graph/provider 调用或真实 Keychain 写入。
+
+## 2026-05-31 - Gmail Setup 真实 Keychain Smoke
+
+背景：用户指出 `finishGmailSetup()` 的真实 macOS Keychain 写入也必须验证，不能只用 fake `storeSecret`。
+
+动作：运行一个只使用 dummy secret 的 Node smoke，调用当前 `finishGmailSetup()` 默认 `storeKeychainSecret` 路径，使用唯一 accountId/profile/service 名写入 dummy OAuth client secret 和 dummy refresh token；随后用 `security find-generic-password -w` 读回并在进程内比对；检查生成 config 已提交且只包含 secret refs、不包含 dummy secret 原文；最后用 `security delete-generic-password` 删除两个测试 Keychain 项并再次 readback 确认不存在。
+
+观察路径和工具副作用：该命令以 escalated 权限执行，因为它会写入并删除 macOS Keychain 外部状态；写入项为 `email-connector.oauth.gmail.kc_mptj7pvjvtna4y.client-secret` / account `oauth` 和 `email-connector.kc_smoke_mptj7pvjvtna4y.refresh-token` / account `kc_smoke_mptj7pvjvtna4y@example.invalid`。命令输出只包含 service/account 名称和布尔状态，没有打印 dummy secret 值或 Keychain 原始输出；临时 config 目录已删除。
+
+结果：真实 Keychain smoke 成功：两个 dummy secret 都写入并读回匹配，config commit 成功且不含原始 secret，两个测试 Keychain 项删除成功，cleanup 后 readback 均为 absent。仍未运行真实 Gmail OAuth consent/token exchange、live Gmail provider、Microsoft Graph provider 或任何真实邮箱操作。
+
+## 2026-05-31 - HIGH_RISK_ACTION_TODO 完成状态复查
+
+背景：用户要求检查 `HIGH_RISK_ACTION_TODO.md` 哪些是真完成、假完成、真未完成、假未完成，以及哪些已经和项目文档相比过时或被其他文档明确废弃/不做。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、`HIGH_RISK_ACTION_TODO.md` 和当前工作树状态；静态核对 `src/pending-actions.mjs`、`src/actions.mjs`、`src/core.mjs`、`src/audit.mjs`、`src/config.mjs`、`src/policy.mjs`、`src/permissions-cli.mjs`、`src/scope-check.mjs`、Gmail/Graph provider、MCP/CLI surface、测试文件和相关文档；运行 `node test/run-tests.mjs --grep "confirm-time"`、`node test/run-tests.mjs --grep "pending plan|pending action ID|audit truncation|replyAll has no silent fallback|static scope mapping"`、`npm run validate`、`node --check` 和一个只读 Node 探针检查 confirm-time scope audit。
+
+观察路径和工具副作用：静态源码/文档检查、离线 Node 语法检查、离线测试启动和一次 `npm run validate` 尝试；没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。测试启动在模块实例化阶段失败：`test/run-tests.mjs` 导入 `finishGmailSetup`，但当前 `src/gmail-setup.mjs` 没有导出该名字；`npm run validate` 因同一错误失败。只读 Node 探针设置 `EMAIL_CONNECTOR_TEST=1`，没有写真实 Keychain；它还暴露出当前 `permissionsRef: { type: "memory" }` 在 `mergePolicy()` 中未被支持，会被当成 broken global permissionsRef。
+
+结果：当前 `HIGH_RISK_ACTION_TODO.md` 存在多处假完成。最严重的是：当前测试套件不可运行，因此所有声称“已验证 / validate passed”的勾选都不能按当前工作树成立；`src/core.mjs` 的 confirm-time permission、missing permissions config、provider scope 分支仍有无 audit 直接 return；`confirmAndExecute()` 仍未重新校验 raw execution payload 与 `_toHash` / `_ccHash` / `_bccHash` / `_subjectHash` / `_bodyHash`；provider capability failure 在 `w.run()` 前抛出但未 audit；secure-store 写失败“直接测试”在测试文件中未找到；`message.replyAll` 的 no-fallback 代码已实现但相关测试只是用 mock provider 成功路径，不能证明缺失 provider method 时不会 fallback。
+
+## 2026-05-31 - Drift TODO 完成状态复核
+
+背景：用户要求查看 `REPOSITORY_DRIFT_TODO.md` 哪些条目已经过时，结合其他所有文档、实验记录和代码仔细复核，已经完成的部分要勾上。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、`REPOSITORY_DRIFT_TODO.md`、`RESOURCE_WARNING.md`、`HIGH_RISK_ACTION_TODO.md`、`FIRST_RUN_ISSUES.md`、`README.md`、`docs/*`、`skills/email-connector/SKILL.md` 和当前源码；用 `rg` 静态核对 provider capability、pending confirmation、warning schema、legacy policy 字段、secure-store 写入、provider 参数、test helper、dead export、CLI duplicate branch、readRawConfig 等条目；更新 `REPOSITORY_DRIFT_TODO.md`、`RESOURCE_WARNING.md` 和 `PLAN.md` 中已经和当前代码不一致的状态或措辞。
+
+观察路径和工具副作用：只做静态源码/文档读取、`git diff`/`rg`/`sed` 检查和文档编辑；没有运行 `npm run validate`，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态，没有执行 live provider 调用。
+
+结果：关闭或修正了已完成/已过时的清单项：`listPublicAccounts()` 已改为 `providerSupportedActions`；MCP policy schema 已包含 `reviewLabel` / `deletionCandidateLabel`；旧 `writeAllowlist` / `requiresConfirmation` 不再出现在 public policy/MCP/tool description 中；pending plan hash、cc/bcc 私有 payload、confirm-time hash/audit、pending ID 强化、replyAll no-fallback、bulk audit truncation 已有当前代码和测试引用；secure-store delete-before-add、global repair warning、account admin missing-record fail-closed、`readRawConfig()` runtime-load 副作用、dead export、CLI duplicate branch 等旧项也已按现状勾选。保留未完成项：confirm 最终执行仍用 `providerFor(entry.accountId)` 走 selector；warning output/schema 尚未统一；Graph reply/replyAll/forward 仍未发送 `ccRecipients`；Gmail reply/replyAll/forward 语义仍需官方或 live provider 验证；public account/status 是否新增 account-policy-allowed actions 仍是产品决策；test helper 仍会自动补 permissions；live Gmail/Microsoft Graph 写验证未运行。
+
+## 2026-05-31 - FIRST_RUN_ISSUES 完整复核
+
+背景：用户追问 `FIRST_RUN_ISSUES.md` 里的功能是否真的全部通过。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和 `FIRST_RUN_ISSUES.md`；用 `rg -n "^- \\[ \\]" FIRST_RUN_ISSUES.md` 检查未勾条目；运行 `npm run validate`；再次运行真实 macOS Keychain dummy smoke，调用当前 `finishGmailSetup()` 默认 Keychain writer，写入唯一 dummy OAuth client secret 和 refresh token，读回比对，检查 config 不含原始 dummy secret，随后删除两个 Keychain 测试项并确认 cleanup 后不存在。
+
+观察路径和工具副作用：`rg` 未发现未勾条目；`npm run validate` 成功通过 129 个测试；真实 Keychain smoke 以 escalated 权限写入并删除 `email-connector.oauth.gmail.kc_mptjb1cnoh32ja.client-secret` / account `oauth` 和 `email-connector.kc_smoke_mptjb1cnoh32ja.refresh-token` / account `kc_smoke_mptjb1cnoh32ja@example.invalid`。命令输出只包含 service/account 名称和布尔状态，没有打印 dummy secret 值或 Keychain 原始输出；临时 config 目录已删除。
+
+结果：按当前仓库源码、离线回归测试和真实 macOS Keychain dummy smoke，`FIRST_RUN_ISSUES.md` 的条目已全部通过。仍未运行真实 Gmail OAuth consent/token exchange、live Gmail provider、Microsoft Graph provider 或任何真实邮箱操作；这些不属于当前 `FIRST_RUN_ISSUES.md` 条目的闭环证据。
+
+## 2026-05-31 - PLAN 已完成状态合并和压缩
+
+背景：用户要求把已完成内容合并进入 `PLAN.md`，保留为已完成状态，并压缩过时重复内容。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和 `FIRST_RUN_ISSUES.md`，检查 `PLAN.md` 中 first-run、secure-store、Emergency Stop、Gmail setup、high-risk action、validation caveat 和 current work 的重复/过时表述；修改 `PLAN.md`，新增 `Completed Current State` 汇总已完成状态，把 `FIRST_RUN_ISSUES.md` 全闭环、global permissions、Emergency Stop、account permissions、Gmail setup 10-12、high-risk surfaces 和文档漂移合并进去，同时把 `Current Work` 压缩为真正仍打开的 warning 输出、live provider/OAuth 验证和 audit persistence。
+
+观察路径和工具副作用：本轮做静态文档读取、`rg`/`sed`/`git diff`/`git diff --check` 检查和文档编辑；随后运行 `npm run validate`，测试 harness 执行 CLI help 和 `test/run-tests.mjs`，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。
+
+结果：`PLAN.md` 不再把已完成的 FIRST RUN / Emergency Stop / Gmail setup / 文档漂移内容留在 open work 里；已完成状态保留在 capability map 和 `Completed Current State` 中，剩余开放项更短并只记录尚未闭环的 work。`git diff --check` 通过，`npm run validate` 通过 129 个测试。
+
+## 2026-05-31 - FIRST_RUN_ISSUES 退役并提交
+
+背景：用户要求把本次会话改动过的 hunk 全部提交，并删除旧的 `FIRST_RUN_ISSUES.md`，前提是确认内容已经过渡到 `PLAN.md`。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md`、`FIRST_RUN_ISSUES.md` 和当前 git 状态；把旧 first-run 清单的逐项闭环信息补入 `PLAN.md` 的 `Completed Current State`，把 capability map 中的引用改成 retired first-run issue scope，然后删除 `FIRST_RUN_ISSUES.md`。
+
+观察路径和工具副作用：本轮做静态文档读取、文档编辑、删除旧清单、`git diff --check` 和 `npm run validate`；测试 harness 执行 CLI help 和 `test/run-tests.mjs`，没有读取或写入真实 Keychain，没有访问 Gmail、Microsoft Graph、OAuth、provider 或 mailbox 状态。当前工作树存在大量其他已修改文件；后续 staging/commit 应包含本会话相关 mjs/docs hunk 和删除 `FIRST_RUN_ISSUES.md`。
+
+结果：`PLAN.md` 已承接旧 first-run 清单内容，`FIRST_RUN_ISSUES.md` 已删除；`git diff --check` 通过，`npm run validate` 通过 129 个测试；相关本会话 hunk 已准备提交。

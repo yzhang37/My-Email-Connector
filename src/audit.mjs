@@ -33,7 +33,12 @@ function sanitizeEntry(entry) {
   };
 
   if (entry.targetIds && entry.targetIds.length > 0) {
-    safe.targetIds = entry.targetIds.slice(0, 50);
+    if (entry.targetIds.length > 50) {
+      safe.targetIds = entry.targetIds.slice(0, 50);
+      safe.targetIdsTruncated = { originalCount: entry.targetIds.length, storedCount: 50 };
+    } else {
+      safe.targetIds = [...entry.targetIds];
+    }
   }
 
   if (entry.labelId) {

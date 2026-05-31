@@ -279,7 +279,6 @@ function extractFlag(argv, flag) {
 async function handlePermissions(argv) {
   const sub = argv[0];
   const configPath = extractFlag(argv, "--config");
-  const config = loadConfig(configPath);
   const accountId = extractFlag(argv, "--accountId");
   const address = extractFlag(argv, "--address");
   const action = extractFlag(argv, "--action");
@@ -293,12 +292,16 @@ async function handlePermissions(argv) {
 
   try {
     switch (sub) {
-      case "show":
+      case "show": {
+        const config = loadConfig(configPath);
         printJson(permissionsShow(config, { accountId: targetId, global }));
         break;
-      case "evaluate":
+      }
+      case "evaluate": {
+        const config = loadConfig(configPath);
         printJson(permissionsEvaluate(config, { accountId: targetId, action, all }));
         break;
+      }
       case "set":
         printJson(permissionsSet(configPath, { accountId: targetId, allow, confirm, deny }));
         break;

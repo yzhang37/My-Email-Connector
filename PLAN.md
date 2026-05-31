@@ -2,7 +2,9 @@
 
 This document tracks the product shape, accepted decisions, current behavior,
 open work, and validation status. It is not a chronological work log; put trial
-and error in `EXPERIMENTS.md`. Completed work records live in `DONE.md`.
+and error in `EXPERIMENTS.md`. Detailed completed-work chronology lives in
+`DONE.md`; this file keeps only completed states that still define current
+target behavior, acceptance status, or validation evidence.
 
 ## Product Boundary
 
@@ -119,6 +121,7 @@ Hard principles:
   run configured-scope preflight, but it does not claim live granted-scope
   verification; actual Gmail, Graph, OAuth, or provider authorization failures
   remain safe provider errors.
+- Gmail setup first-run builds a pending OAuth client in memory, validates account/profile/secret refs before persistence, rejects saving a new profile over an existing saved profile or reused client-secret Keychain ref, stages the final config on disk, writes Keychain secrets only after the final config has been constructed, commits config with rename after secret writes succeed, and reports partial Keychain writes with safe refs instead of using a Transaction abstraction.
 - Raw provider requests do not exist as MCP tools, CLI commands, provider
   operations, or raw passthrough escape hatches.
 - Every action (read or write) is recorded in the audit trail with timestamp,
@@ -132,8 +135,9 @@ Hard principles:
 | Account | list configured account IDs, health check, hide secrets | Implemented |
 | Search | per-account search, purpose required, cross-account fail-closed | Implemented |
 | Read | metadata, headers, snippets, explicit body reads, redaction | Implemented |
-| High-risk protection | raw request blocked; high-risk writes gated by per-account permissions, confirmation, audit | Implemented for current command surfaces; secure-store permissions and live-provider validation gaps remain |
+| High-risk protection | raw request blocked; high-risk writes gated by per-account permissions, confirmation, audit | Implemented for current command surfaces; live-provider validation pending |
 | Audit / policy | record account, purpose, action, ids; dry-run; confirmation | Implemented for current command surfaces; in-memory only |
+| First-run safety | global permissions bootstrap, Emergency Stop bootstrap, secure-store write handling, Gmail setup Keychain/config ordering | Implemented for the retired first-run issue scope; offline validation and real dummy Keychain smoke passed |
 | Labels / folders | list, create, move messages, remove from inbox without delete | Implemented |
 | Message organization | mark read/unread, star/unstar, archive, move to review/deletion-candidate | Implemented |
 | Drafts | create, list/read, replace, confirm-gated delete | Implemented |
@@ -223,53 +227,31 @@ Hard principles:
 - 2026-05-29: `address` and `displayName` were removed from compiled selector
   rules. Only `accountSelectorRules` participates in selector matching.
 
+## Completed Current State
+
+- The retired first-run issue scope is closed in the current worktree: no unchecked items remained before retirement, `npm run validate` passed all 129 tests, and a real macOS Keychain dummy smoke verified `finishGmailSetup()` can write/read/delete OAuth client-secret and refresh-token refs without putting secret values in config.
+- Migrated first-run closure details: permissions CLI mutation paths no longer preload runtime config; global permissions bootstrap no longer treats unchecked empty-template writes as healthy secure-store state; config normalization skips repair writes; Emergency Stop bootstrap write failure fails closed; account permissions `set` / `unset` / `reset` fail on missing secure-store records except explicit repair; global repair warnings are structured; validation defaults global permissions to memory under `EMAIL_CONNECTOR_TEST`; secure-store writes use `security add-generic-password -U`; permissions commands surface safe write-failure details; Gmail setup delays OAuth profile persistence until account commit, validates account/ref/runtime shape before persistence, rejects profile-only first-run config, and stages config commit around Keychain writes with partial failure reporting.
+- Global permissions first-run now fails closed or reports `secureStore-missing` instead of treating a failed empty-template write as a healthy secure-store path; config normalization can skip repair writes, tests default to memory permissions under `EMAIL_CONNECTOR_TEST`, and global repair warnings are structured with `GLOBAL_PERMISSIONS_REPAIRED` plus `writtenToSecureStore`.
+- Emergency Stop and account permissions first-run hazards are closed for the tracked issues: Emergency Stop checks bootstrap write failure and fails closed, account permission admin paths no longer silently initialize missing secure-store records outside explicit repair, and `writeSecureStore()` uses `security add-generic-password -U` rather than delete-before-add replacement.
+- Gmail setup first-run items 10-12 are closed without a Transaction abstraction: new OAuth clients stay pending in memory until token exchange completes, final config is validated before persistence, profile-only zero-account config is rejected, existing saved profiles and reused client-secret refs are refused before Keychain writes, config commit is staged until Keychain writes succeed, and partial secret writes raise `GMAIL_SETUP_PARTIAL_SECRET_WRITE` with safe refs.
+- High-risk connector action surfaces are present for `email_send`, `email_trash`, `email_delete_permanent`, `email_reply`, `email_reply_all`, and `email_forward`; raw provider request remains absent, and confirmation/audit/pending-payload regressions are covered by offline tests.
+- Documentation drift for README CLI coverage, architecture selector/write path notes, Gmail OAuth onboarding, selector compatibility, security/skill wording, and test-count references has been refreshed against current code surfaces.
+
 ## Current Work
 
-- Open implementation work remains in permissions management. Do not report the
-  permissions system as fully complete until these items are either fixed or
-  explicitly re-scoped by a product decision:
-  - Secure-store permissions management is implemented only as a partial loop:
-    `promote-to-secure-store` exists, and admin `set` / `unset` / `reset` /
-    `repair` write to Keychain when an account has `permissionsRef`; remaining
-    work is to check secure-store write failures, fail closed instead of
-    silently initializing missing/broken account permission records where
-    inappropriate, and add direct tests for promote/admin secure-store writes.
-  - Warning output shape remains inconsistent (`warnings` in some command results,
-    `_warnings` in some read results). This does not change permission
-    decisions, but it is a public-output consistency bug.
-  - Emergency Stop source behavior is closed in the current worktree:
-    enable/disable audit is recorded after the persistence result, failed
-    persistence records an error outcome instead of success, CLI `enabledBy`
-    reaches the secure-store state, and the Keychain writer uses
-    `add-generic-password -U` without deleting the old record first. Regression
-    coverage includes memory-isolated Emergency Stop tests and fake persistence
-    failure tests; the default Keychain writer behavior is source-inspected and
-    grounded against `security add-generic-password -U` help output.
-  - High-risk MCP/core/provider/CLI surfaces are closed for `email_send`,
-    `email_trash`, `email_delete_permanent`, `email_reply`,
-    `email_reply_all`, and `email_forward`; CLI also has
-    `confirm --id pendingActionId`. Raw provider request is not exposed.
-    Remaining work is live Gmail/Microsoft Graph validation and any
-    provider-specific semantic adjustments discovered there.
-  - Documentation drift for README CLI coverage, architecture selector/write
-    path notes, Gmail OAuth onboarding notes, current selector compatibility,
-    security/skill read-only wording, and test-count references has been
-    refreshed to match current code surfaces. Documentation-only validation used
-    static source reads, CLI help, stale-text searches, and test declaration
-    counting; live provider validation remains pending.
+- Warning output shape remains inconsistent: current code no longer emits `_warnings`, but `warnings` is not covered consistently by MCP search/get and message output schemas, and the insecure-local-permission warning builder is still duplicated.
+- Live Gmail OAuth consent/token exchange, live Gmail provider calls, Microsoft Graph provider calls, and real mailbox operations remain unvalidated; any provider-specific semantic adjustments discovered there are future work.
+- Audit persistence remains undecided; the current audit trail is in-memory only.
 - Use `npm run test:samples` for the pre-set tokenizer/matcher sample cases and
   `npm run validate` for full regression coverage.
 
 ## Risks And Open Questions
 
-- Live Gmail and Microsoft Graph write operations have not been validated with
-  real OAuth setup. Provider adapter code follows documented APIs but live
-  testing remains pending.
+- Live Gmail and Microsoft Graph operations have not been validated with real OAuth setup. Provider adapter code follows documented APIs but live testing remains pending.
 - Pending-action implementation must stay aligned with the safety model above:
   it is not a substitute for per-account denial, and raw execution payloads
   must not leak into observable outputs.
-- Audit log is in-memory only. Storage location, retention, format, and
-  append-only guarantees are not yet decided for production use.
+- Audit log storage location, retention, format, and append-only guarantees are not yet decided for production use.
 - Draft deletion is confirm-gated but the confirmation is a boolean flag, not a
   challenge-response.
 - Redaction covers obvious tokens, secrets, API keys, and verification codes
@@ -292,20 +274,13 @@ Minimum checks:
 Current tests:
 
 - `test/run-tests.mjs` currently declares 129 tests.
-- Latest observed full run passed: `npm run validate` completed successfully
-  with all 129 tests, including memory-isolated Emergency Stop tests,
-  fake persistence-failure audit regressions, and 8 new HIGH_RISK_ACTION_TODO
-  regression tests (pending plan hashes, cc/bcc safety, pending action ID
-  entropy, confirm-time audit coverage, truncation metadata, scope mapping,
-  and replyAll no-fallback).
-- Validation caveat: Emergency Stop tests are now isolated from the operator's
-  real Emergency Stop Keychain record, but current config normalization paths
-  can still read or initialize the global permissions Keychain record during
-  tests.
+- Latest observed full run passed: `npm run validate` completed successfully with all 129 tests, including memory-isolated Emergency Stop tests, fake persistence-failure audit regressions, high-risk action regressions, and Gmail setup first-run regressions for pending OAuth profile save, profile-only rejection, input validation, partial Keychain failure reporting, and existing-profile overwrite prevention.
+- Latest observed real Keychain smoke passed: `finishGmailSetup()` wrote a dummy OAuth client secret and dummy refresh token to unique macOS Keychain service names, read both back successfully, committed a config containing only secret refs, then deleted both Keychain test items and confirmed they were absent.
+- Validation caveat: no live Gmail OAuth consent/token exchange, live Gmail provider call, Microsoft Graph provider call, or real mailbox operation was run.
 - Coverage now includes selector/tokenizer behavior, permission resolution,
   scope preflight, pending confirmations, dry-run, audit, MCP tool descriptors,
-  Gmail setup account-selector defaults, send confirmation, bulk trash
-  confirmation binding, permanent-delete confirmation binding, pending plan
+  Gmail setup account-selector defaults, Gmail setup first-run/config safety,
+  send confirmation, bulk trash confirmation binding, permanent-delete confirmation binding, pending plan
   hash safety, cc/bcc exposure prevention, pendingActionId entropy, confirm-time
   gate failure audit, audit truncation metadata, static scope mapping
   completeness, and replyAll no-fallback verification.

@@ -386,6 +386,11 @@ behavior, or external-owned facts needed for the claim remain unvalidated.
 
 ## Documentation Discipline
 
+### Line Wrapping Discipline
+
+- 新增内容默认写成自然长行，不做 manual line wrapping；除非用户明确要求、目标格式或工具强制要求，或者内容本身是表格、代码块、命令输出、逐行样例等必须保留换行的格式。
+- 已有内容的 manual line wrapping 样式保持不变；原来就是 manual line wrapping 的内容继续保留，原来没有 manual line wrapping 的内容不要改成有 manual line wrapping 的风格。
+
 Use this split:
 
 - `AGENTS.md`: canonical agent instruction file with operating rules, exact

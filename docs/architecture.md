@@ -17,7 +17,7 @@ flowchart LR
 Agents call the MCP server or CLI with mailbox selectors, queries, message ids,
 and purposes. A mailbox selector is a string listed in
 `accountSelectorRules`, or a sentence containing one configured account rule.
-`address`, `displayName`, legacy `alias`, and `accountId` are
+`address`, `displayName`, `accountId`, and any stray legacy `alias` field are
 not implicit selector rules. Agents do not receive OAuth refresh tokens or
 client secrets.
 
@@ -46,8 +46,7 @@ The local human/operator owns:
 1. Load config.
 2. Reject raw provider request actions and raw secret-like keys.
 3. Enforce policy: explicit mailbox selector, purpose, account permissions,
-   write allowlist compatibility, provider configured-scope preflight, dry-run,
-   and confirmation gates.
+   provider configured-scope preflight, dry-run, and confirmation gates.
 4. Resolve the mailbox selector to one enabled account.
 5. Bind confirmation-required actions to a safe pending-action record and keep
    raw execution payloads private to process memory.

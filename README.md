@@ -94,8 +94,9 @@ in local config, outputs, audit records, and secret reference names. It is not
 an account selector rule. `address` and `displayName` are also not selector
 rules. `email_search` and `email_get_message` accept only strings listed in
 `accountSelectorRules`, or sentences containing one configured account rule.
-Legacy configs with `alias` still load, but `alias` is compatibility-only and
-never participates in selector matching.
+Legacy `alias` is no longer a supported config identity or selector field. Use
+`accountId` for the stable machine identifier and `accountSelectorRules` for
+selector text.
 
 ### macOS Keychain Secret Refs
 

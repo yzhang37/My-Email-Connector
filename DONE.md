@@ -146,8 +146,8 @@ The Keychain writer no longer deletes the old Emergency Stop record before
 calling `security add-generic-password -U`, so a failed write does not first
 erase the previous safety-latch state.
 
-Validation: `npm run validate` passed with 116 tests, including the
-Keychain-backed Emergency Stop tests and fake persistence-failure regression
+Validation: `npm run validate` passed with 117 tests, including
+memory-isolated Emergency Stop tests and fake persistence-failure regression
 tests for enable/disable audit behavior.
 
 Caveat: live Gmail and Microsoft Graph provider writes were not run for this
@@ -161,8 +161,16 @@ the read-only permissions needed for demo mailbox commands, and Gmail setup
 writes the chosen account ID into `accountSelectorRules` so its generated smoke
 test works immediately.
 
-Validation: `npm run validate` passed with 116 tests, including an assertion
+Validation: `npm run validate` passed with 117 tests, including an assertion
 that Gmail setup writes `accountSelectorRules`. The offline demo smoke command
 returned one mock result for `--account demo --query contract`.
 
 Caveat: live Gmail OAuth setup and live Gmail search were not run.
+
+## 2026-05-31 - Gmail Setup FIRST RUN 10-12 Closure
+
+Closed `FIRST_RUN_ISSUES.md` items 10, 11, and 12 in code and tests without introducing a Transaction/transaction abstraction. Gmail setup now keeps new OAuth client profile data pending until final setup, validates account/profile/secret refs before persistence, refuses profile-only first-run configs, rejects overwriting an existing saved OAuth profile or reused client-secret Keychain ref before any Keychain write, stages the final config, writes Keychain secrets, then commits config by rename. Partial Keychain write failures now report `GMAIL_SETUP_PARTIAL_SECRET_WRITE` with safe Keychain refs and clean up the staged config file.
+
+Validation: `npm run validate` passed with 129 tests, including Gmail setup first-run regressions for pending profile save, profile-only rejection, input validation, partial Keychain failure reporting, and existing-profile overwrite prevention.
+
+Caveat: real macOS Keychain write/read/delete was validated with dummy unique test secrets; live Gmail OAuth/provider behavior was not run.

@@ -7,7 +7,7 @@
 | Phase | 内容 | 状态 | 测试 |
 |---|---|---|---|
 | 1 | 权限模型基础 (permissions.mjs) | ✅ 完成 | 12 新, 76 总 全过 |
-| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 117 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
+| 2 | Emergency Stop + connector_status | ✅ 当前闭环 | `npm run validate` 129 tests 全过；含 memory-isolated Emergency Stop 测试和写失败审计回归 |
 | 3 | 结构化输出集成到 actions.mjs | 基本完成 | 剩 warning 输出形态统一 |
 | 4 | CONFIRMATION_REQUIRED + pendingActionId | ✅ 完成 | create/confirm/expire/single-use |
 | 5 | Provider scope check | 当前目标完成 | 配置态 preflight；实授 token scope 验证 deferred |
@@ -26,9 +26,7 @@ deny > confirm > allow > unset
 权限模型只处理 connector 明确定义的 action。Emergency Stop 是唯一的独立总闸
 语义：它可以阻断所有 mailbox command，但不参与 `allow/confirm/deny` 计算。
 
-`send/delete/trash/reply/forward` 是 connector action，必须进入 per-account
-permissions，被 `deny/confirm/allow/unset`、allowlist、dry-run、confirmation、
-audit、provider scope 和 provider capability check 一起管住。
+`send/delete/trash/reply/forward` 是 connector action，必须进入 per-account permissions，被 `deny/confirm/allow/unset`、dry-run、confirmation、audit、provider scope 和 provider capability check 一起管住。旧的 `writeAllowlist` 字段属于待清理残留，不是当前有效权限模型。
 
 只有 `raw.request` 不属于 per-account permissions。它是裸 provider API 逃逸口：
 不暴露为 MCP tool、CLI command 或 provider passthrough，也不能通过 global 或
@@ -94,9 +92,9 @@ message 说明"继承的全局权限为空"。
 
 ### 5. global permissions 缺字段
 
-逻辑 schema 缺字段或缺记录 → 合法。
+逻辑 schema 缺字段 → 合法，会补空数组。
 
-**First Run（secure-store record 不存在）**→ 自动创建空模板。
+**First Run（secure-store record 不存在）**→ 当前实现不自动写入 secure store；运行时使用空模板并标记为 `secureStore-missing`。需要显式通过权限管理命令或 promote/repair 流程创建持久记录。
 
 **已存在但缺字段** → 补空数组，输出 GLOBAL_PERMISSIONS_REPAIRED warning。
 
@@ -164,7 +162,7 @@ permissionsRef 缺失 → 读 local file → 每次 command 输出 INSECURE_LOCA
 Global permissions 和 Emergency Stop 强制存 secure store。
 账号权限可临时使用 local file（vibe coding），但每次 command 必须 warning。
 
-Emergency Stop 记录**不参与启动自动修复**（见下节）。
+Emergency Stop 的损坏记录**不参与启动自动修复**；缺失记录按下节 First Run 流程创建 disabled 记录，写入失败时 fail closed。
 
 ## 执行流程
 
@@ -201,7 +199,7 @@ emergencyStop > permission deny > permission confirm > permission allow > unset 
 ```
 
 开启后**所有 mailbox command** 直接返回 CONNECTOR_EMERGENCY_STOP，不过 account resolver。
-唯一允许绕过的 MCP tool：`email_connector_status`、`email_emergency_stop_enable`。
+明确允许绕过的 MCP tool：`email_connector_status`、`email_emergency_stop_enable`。当前实现中 `email_audit_list` 也没有走 Emergency Stop gate，事实上可在 Emergency Stop 开启时读取；这是否作为诊断端点正式允许绕过仍是待决策问题，见 `ERROR_EMERGENCY_STOP.md`。
 
 **`email_connector_status` 在 Emergency Stop 损坏时也必须能运行。**
 它不修、不关 Emergency Stop，只报告状态（含 invalid/unreadable），
@@ -429,7 +427,7 @@ confirm pending action
 error outcome，不再预先写 success。CLI 传入的 `enabledBy: "cli"` 会进入
 Emergency Stop 状态和 audit actor。Keychain 写入使用 `add-generic-password -U`，
 不再先删除旧记录再写，避免写失败时抹掉旧保险丝状态。`npm run validate` 已恢复
-通过，当前 117 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
+通过，当前 129 tests 全绿；Emergency Stop 测试走 memory-isolated controller，
 Keychain `-U` 语义由本机 `security add-generic-password -h` 帮助输出 grounding。
 
 ### Scope check 当前边界

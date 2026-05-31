@@ -52,7 +52,7 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
         if (e.code === "CONFIRMATION_REQUIRED") {
           const exec = {};
           const safe = { ...pendingParams };
-          for (const k of ["to", "subject", "body", "id"]) {
+          for (const k of ["to", "cc", "bcc", "subject", "body", "id"]) {
             if (safe[k] != null) { exec[k] = safe[k]; delete safe[k]; }
           }
           const pending = createPendingAction({
