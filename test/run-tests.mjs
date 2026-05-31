@@ -98,7 +98,7 @@ test("normalizes a mock account config", () => {
   }, root);
 
   assert.equal(config.accounts[0].accountId, "demo");
-  assert.equal(config.accounts[0].alias, undefined);
+  assert.equal(config.accounts[0].address, "demo@example.com");
   assert.deepEqual(config.accounts[0].accountSelectorRules, []);
   assert.equal(config.policy.maxResultsLimit, 25);
 });
@@ -108,7 +108,7 @@ test("normalizes configured account selector rules", () => {
     version: 1,
     accounts: [
       {
-        alias: "gmail_bu",
+        accountId: "gmail_bu",
         provider: "mock",
         address: "johnyin@bu.edu",
         displayName: "BU Gmail",
@@ -121,25 +121,26 @@ test("normalizes configured account selector rules", () => {
   assert.deepEqual(config.accounts[0].accountSelectorRules, ["my BU mailbox", "school mail"]);
 });
 
-test("rejects conflicting accountId and legacy alias", () => {
-  assert.throws(() => normalizeConfig({
+test("accountId must be 2-63 valid chars", () => {
+  const config = normalizeConfig({
     version: 1,
     accounts: [
       {
         accountId: "new_id",
-        alias: "old_id",
         provider: "mock",
         address: "demo@example.com",
         mockFile: "fixtures/mock-mailbox.json",
       },
     ],
-  }, root), /accountId and legacy alias/);
+  }, root);
+
+  assert.equal(config.accounts[0].accountId, "new_id");
 });
 
-test("legacy alias and accountId do not participate in selector matching", async () => {
+test("accountId does not participate in selector matching", async () => {
   const connector = connectorWithAccounts([
     {
-      alias: "legacy_only",
+      accountId: "legacy_only",
       provider: "mock",
       address: "legacy@example.com",
       displayName: "Legacy Mail",
@@ -151,7 +152,7 @@ test("legacy alias and accountId do not participate in selector matching", async
   await assert.rejects(() => connector.search({
     account: "legacy_only",
     query: "contract",
-    purpose: "Verify machine id is not a selector rule.",
+    purpose: "Verify accountId is not a selector rule.",
   }), /Unknown or disabled account selector/);
 
   const output = await connector.search({
@@ -167,7 +168,7 @@ test("rejects raw secret-like config keys", () => {
     version: 1,
     accounts: [
       {
-        alias: "gmail",
+        accountId: "gmail",
         provider: "gmail",
         address: "a@example.com",
         oauth: {
@@ -249,7 +250,7 @@ test("search rejects mailbox email address unless listed in account selector rul
 test("search accepts configured account selector rules and sentence selectors", async () => {
   const connector = connectorWithAccounts([
     {
-      alias: "gmail_bu",
+      accountId: "gmail_bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
@@ -322,7 +323,7 @@ test("[samples] tokenizer examples from 中文规则.md", () => {
 test("[samples] meeboss rule matching behavior", async () => {
   const shortRuleConnector = connectorWithAccounts([
     {
-      alias: "meeboss_short",
+      accountId: "meeboss_short",
       provider: "mock",
       address: "short@example.com",
       displayName: "MeeBoss Short",
@@ -340,7 +341,7 @@ test("[samples] meeboss rule matching behavior", async () => {
 
   const longRuleConnector = connectorWithAccounts([
     {
-      alias: "meeboss_internal_only",
+      accountId: "meeboss_internal_only",
       provider: "mock",
       address: "internal@example.com",
       displayName: "MeeBoss Internal",
@@ -364,7 +365,7 @@ test("[samples] meeboss rule matching behavior", async () => {
 
   const ambiguousAcrossAccounts = connectorWithAccounts([
     {
-      alias: "meeboss_generic",
+      accountId: "meeboss_generic",
       provider: "mock",
       address: "generic@example.com",
       displayName: "MeeBoss Generic",
@@ -372,7 +373,7 @@ test("[samples] meeboss rule matching behavior", async () => {
       mockFile: "fixtures/mock-mailbox.json",
     },
     {
-      alias: "meeboss_internal",
+      accountId: "meeboss_internal",
       provider: "mock",
       address: "internal@example.com",
       displayName: "MeeBoss Internal",
@@ -391,7 +392,7 @@ test("[samples] meeboss rule matching behavior", async () => {
 test("[samples] fail closed is by distinct account, not rule count", async () => {
   const sameAccountMultiRule = connectorWithAccounts([
     {
-      alias: "bu",
+      accountId: "bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU",
@@ -411,7 +412,7 @@ test("[samples] fail closed is by distinct account, not rule count", async () =>
 test("account selectors match punctuation-split domains and keep space phrase distinct", async () => {
   const connector = connectorWithAccounts([
     {
-      alias: "gmail_bluorion_com",
+      accountId: "gmail_bluorion_com",
       provider: "mock",
       address: "zhenghang.yin@bluorion.com",
       displayName: "Zhenghang Yin - bluorion.com",
@@ -419,7 +420,7 @@ test("account selectors match punctuation-split domains and keep space phrase di
       mockFile: "fixtures/mock-mailbox.json",
     },
     {
-      alias: "gmail_bluorion_phrase",
+      accountId: "gmail_bluorion_phrase",
       provider: "mock",
       address: "phrase@example.com",
       displayName: "BluOrion Phrase",
@@ -455,7 +456,7 @@ test("account selector matching supports swappable sequence matcher strategies",
     version: 1,
     accounts: [
       {
-        alias: "gmail_bu",
+        accountId: "gmail_bu",
         provider: "mock",
         address: "johnyin@bu.edu",
         displayName: "BU Gmail",
@@ -498,7 +499,7 @@ test("gets one mock message body and redacts obvious secrets", async () => {
 test("get uses configured selector rules, not display name", async () => {
   const connector = connectorWithAccounts([
     {
-      alias: "gmail_bu",
+      accountId: "gmail_bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
@@ -525,7 +526,7 @@ test("get uses configured selector rules, not display name", async () => {
 test("duplicate exact account selectors fail closed", async () => {
   const connector = connectorWithAccounts([
     {
-      alias: "gmail_bu",
+      accountId: "gmail_bu",
       provider: "mock",
       address: "johnyin@bu.edu",
       displayName: "BU Gmail",
@@ -533,7 +534,7 @@ test("duplicate exact account selectors fail closed", async () => {
       mockFile: "fixtures/mock-mailbox.json",
     },
     {
-      alias: "gmail_personal",
+      accountId: "gmail_personal",
       provider: "mock",
       address: "person@example.com",
       displayName: "Personal Gmail",
@@ -1970,14 +1971,13 @@ test("Gmail setup config upsert writes only secret refs", async () => {
   }
 });
 
-test("Gmail setup upsert rejects conflicting accountId and legacy alias", async () => {
+test("Gmail setup upsert uses only accountId (legacy alias removed)", async () => {
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "email-connector-test-"));
   const configPath = path.join(tempDir, "accounts.json");
   try {
-    assert.throws(() => upsertGmailAccountConfig({
+    upsertGmailAccountConfig({
       configPath,
       accountId: "new_id",
-      alias: "old_id",
       address: "you@example.com",
       clientId: "client-id",
       refreshTokenRef: {
@@ -1985,7 +1985,10 @@ test("Gmail setup upsert rejects conflicting accountId and legacy alias", async 
         service: "email-connector.new_id.refresh-token",
         account: "you@example.com",
       },
-    }), /accountId and legacy alias/);
+    });
+    const text = await fs.promises.readFile(configPath, "utf8");
+    const parsed = JSON.parse(text);
+    assert.equal(parsed.accounts[0].accountId, "new_id");
   } finally {
     await fs.promises.rm(tempDir, { recursive: true, force: true });
   }
@@ -2035,7 +2038,7 @@ test("Gmail setup can derive reusable OAuth clients from existing accounts", () 
     version: 1,
     accounts: [
       {
-        alias: "gmail_existing",
+        accountId: "gmail_existing",
         provider: "gmail",
         address: "you@example.com",
         oauth: {

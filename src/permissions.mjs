@@ -255,8 +255,9 @@ export function explainPermissionDenial(action, accountId, result) {
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function inferSource(perms) {
-  // Permissions with _source field come from secure store or local file.
-  // For now, all permissions are inline/local.
+  if (perms && typeof perms._source === "string") {
+    return perms._source;
+  }
   return "localFile";
 }
 

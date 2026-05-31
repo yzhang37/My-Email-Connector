@@ -156,7 +156,6 @@ function normalizeAccount(account, accountIds, baseDir) {
   // permissions stays null → CONFIG_ERROR when used.
 
   return Object.freeze({
-    ...account,
     accountId,
     provider,
     address,
@@ -168,7 +167,9 @@ function normalizeAccount(account, accountIds, baseDir) {
     }),
     permissions,
     permissionsSource,
-    baseDir
+    baseDir,
+    oauth: account.oauth || undefined,
+    mockFile: account.mockFile || undefined,
   });
 }
 
