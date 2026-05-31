@@ -110,10 +110,6 @@ export function createMockProvider(account, options = {}) {
       return { ok: true };
     },
 
-    async getMessageMeta({ id }) {
-      return state.getMessageMeta(id);
-    },
-
     // ── Drafts ──────────────────────────────────────────────────────────
 
     async createDraft({ to, subject, body }) {

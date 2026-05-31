@@ -189,21 +189,6 @@ export function createGraphProvider(account, options = {}) {
       return { ok: true };
     },
 
-    async getMessageMeta({ id }) {
-      const token = await accessToken();
-      const url = new URL(`${GRAPH_API}/messages/${encodeURIComponent(id)}`);
-      url.searchParams.set("$select", "isRead,categories,flag,parentFolderId");
-      const message = await fetchJson(url, token, {}, "GRAPH_MESSAGE_META_FAILED");
-      return {
-        isRead: message.isRead === true,
-        isStarred: message.flag?.flagStatus === "flagged",
-        isArchived: String(message.parentFolderId || "").toLowerCase() === "archive",
-        labels: message.parentFolderId
-          ? [{ id: message.parentFolderId, name: message.parentFolderId, type: "system" }]
-          : [],
-      };
-    },
-
     // ── Drafts ──────────────────────────────────────────────────────────
 
     async createDraft({ to, subject, body }) {

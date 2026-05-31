@@ -154,20 +154,6 @@ export function createGmailProvider(account, options = {}) {
       return { ok: true };
     },
 
-    async getMessageMeta({ id }) {
-      const token = await accessToken();
-      const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(id)}`);
-      url.searchParams.set("format", "minimal");
-      const detail = await fetchJson(url, token, "GMAIL_MESSAGE_META_FAILED");
-      const labels = detail.labelIds || [];
-      return {
-        isRead: !labels.includes("UNREAD"),
-        isStarred: labels.includes("STARRED"),
-        isArchived: !labels.includes("INBOX"),
-        labels: labels.map((lid) => ({ id: lid, name: lid, type: lid === "INBOX" ? "system" : "user" })),
-      };
-    },
-
     // ── Drafts ──────────────────────────────────────────────────────────
 
     async createDraft({ to, subject, body }) {
