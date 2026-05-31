@@ -298,6 +298,9 @@ export function createEmergencyStopController(storage = {}) {
 
 const defaultController = createEmergencyStopController();
 
+// Module-level exports for backwards compat — uses default controller
+// backed by Keychain (macOS) or local file (non-macOS / EMAIL_CONNECTOR_TEST).
+
 export function assertNotEmergencyStopped(callingTool) {
   return defaultController.assertNotEmergencyStopped(callingTool);
 }
