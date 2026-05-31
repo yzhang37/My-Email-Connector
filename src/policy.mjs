@@ -7,6 +7,7 @@ import {
 } from "./permissions.mjs";
 import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
 import { ACTIONS, FORBIDDEN_ACTIONS, isReadAction as isReadActionFromRegistry } from "./action-registry.mjs";
+import { resolveGlobalPermissions } from "./policy-resolution.mjs";
 
 // Re-export for backwards compatibility
 export { ACTIONS, FORBIDDEN_ACTIONS } from "./action-registry.mjs";
@@ -36,67 +37,16 @@ export const DEFAULT_POLICY = Object.freeze({
 });
 
 export function mergePolicy(policy = {}, options = {}) {
-  const merged = {
-    ...DEFAULT_POLICY,
-    ...policy,
-  };
   const readStore = options.readSecureStore || readSecureStore;
   const writeStore = options.writeSecureStore || writeSecureStore;
+  const testMode = !!process.env.EMAIL_CONNECTOR_TEST || !!options.skipSecureStore;
 
-  // Global permissions: mandatory secure store in normal runtime; memory in tests.
-  const defaultRef = process.env.EMAIL_CONNECTOR_TEST || options.skipSecureStore ? {
-    type: "memory",
-  } : {
-    type: "macos-keychain",
-    service: "email-connector.permissions.global",
-    account: "global",
-  };
-  const ref = policy.permissionsRef || defaultRef;
-
-  if (ref.type === "memory" || ref.type === "test-no-secure-store") {
-    merged.permissions = normalizeGlobalPermissions(merged.permissions);
-    merged._permissionsSource = "memory";
-    return merged;
-  }
-
-  if (ref.type === "macos-keychain") {
-    const result = readStore(ref.service, ref.account);
-    if (result.ok) {
-      merged.permissions = normalizeGlobalPermissions(result.data);
-      merged._permissionsSource = "secureStore";
-      // Warn if records had missing fields (repaired silently)
-      if (!Array.isArray(result.data.allowedActions) || !Array.isArray(result.data.confirmationRequired) || !Array.isArray(result.data.deniedActions)) {
-        // Write repaired record back to secure store.
-        let writeOk = false;
-        if (!options.skipRepairWrite && (!process.env.EMAIL_CONNECTOR_TEST || options.writeSecureStore)) {
-          writeOk = writeStore(ref.service, ref.account, merged.permissions).ok;
-        }
-        merged.globalRepairWarning = {
-          code: "GLOBAL_PERMISSIONS_REPAIRED",
-          writtenToSecureStore: writeOk,
-          message: writeOk
-            ? "Global permissions record had missing fields and was repaired. The repaired record has been written back to secure store."
-            : "Global permissions record had missing fields and was repaired in-memory. The repaired record could NOT be written back to secure store.",
-        };
-      }
-    } else if (result.error === "NOT_FOUND") {
-      // Global permissions record not found. Use empty template in-memory.
-      // Create the record explicitly via permissions admin commands or promote-to-secure-store.
-      const empty = { allowedActions: [], confirmationRequired: [], deniedActions: [] };
-      merged.permissions = normalizeGlobalPermissions(empty);
-      merged._permissionsSource = "secureStore-missing";
-    } else {
-      // Corrupt / unreadable → fail closed.
-      merged.permissions = normalizeGlobalPermissions({});
-      merged._permissionsSource = "secureStore-broken";
-    }
-  } else {
-    // Unknown permissionsRef type → fail closed.
-    merged.permissions = normalizeGlobalPermissions({});
-    merged._permissionsSource = "secureStore-broken";
-  }
-
-  return merged;
+  return resolveGlobalPermissions(policy, {
+    readStore,
+    writeStore,
+    skipRepairWrite: !!options.skipRepairWrite,
+    testMode,
+  });
 }
 
 // ── Read guards ────────────────────────────────────────────────────────────

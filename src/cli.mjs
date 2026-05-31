@@ -4,6 +4,7 @@ import { runGmailSetup } from "./gmail-setup.mjs";
 import { startMcpServer } from "./mcp-server.mjs";
 import { loadConfig } from "./config.mjs";
 import { buildCliDispatchMap, printHelp as printHelpText } from "./cli-dispatch.mjs";
+import { parseArgs, extractFlag } from "./cli-args.mjs";
 import {
   permissionsShow,
   permissionsEvaluate,
@@ -97,34 +98,8 @@ export async function runCli(argv) {
   throw new Error(`Unknown command: ${command}`);
 }
 
-function parseArgs(argv) {
-  const parsed = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--all") { parsed.all = true; continue; }
-    if (arg === "--open") { parsed.open = true; continue; }
-    if (arg === "--confirm") { parsed.confirm = true; continue; }
-    if (!arg.startsWith("--")) {
-      throw new Error(`Unexpected positional argument: ${arg}`);
-    }
-    const key = arg.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-    const value = argv[index + 1];
-    if (value == null || value.startsWith("--")) {
-      throw new Error(`Missing value for ${arg}`);
-    }
-    parsed[key] = value;
-    index += 1;
-  }
-  return parsed;
-}
-
 function printJson(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
-}
-
-function extractFlag(argv, flag) {
-  const idx = argv.indexOf(flag);
-  return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : undefined;
 }
 
 async function handlePermissions(argv) {
