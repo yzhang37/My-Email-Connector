@@ -88,9 +88,13 @@ function readState() {
 
   const result = readFromKeychain();
 
-  // Missing → first run, return default.
+  // Missing → first run, auto-create enabled=false.
   if (!result.found) {
-    return { ...defaultState(), _source: "keychain", _status: "first-run" };
+    const empty = defaultState();
+    if (!process.env.EMAIL_CONNECTOR_TEST) {
+      writeToKeychain(empty);
+    }
+    return { ...empty, _source: "keychain", _status: "first-run" };
   }
 
   // Corrupt → treat as fail-closed.
