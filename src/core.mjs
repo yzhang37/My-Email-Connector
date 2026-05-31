@@ -455,6 +455,19 @@ export function createConnector(options = {}) {
           { step: "applyLabel", method: "moveMessage", fn: async () => provider.moveMessage({ id: input.messageId, labelId: label.id }) },
           { step: "archive", method: "removeFromInbox", fn: async () => provider.removeFromInbox({ id: input.messageId }) },
         ]);
+        // Per-step audit
+        for (const stepResult of partialResults) {
+          auditor.record({
+            action: `${ACTIONS.MESSAGE_MOVE_TO_REVIEW}.${stepResult.step}`,
+            account: account.address,
+            purpose: input.purpose,
+            targetIds: [input.messageId],
+            dryRun: false,
+            confirmed: true,
+            outcome: stepResult.ok ? "success" : "error",
+            error: stepResult.error,
+          });
+        }
         return { ok, labelId: label?.id, partialResults };
       });
     },
@@ -472,6 +485,18 @@ export function createConnector(options = {}) {
           { step: "applyLabel", method: "moveMessage", fn: async () => provider.moveMessage({ id: input.messageId, labelId: label.id }) },
           { step: "archive", method: "removeFromInbox", fn: async () => provider.removeFromInbox({ id: input.messageId }) },
         ]);
+        for (const stepResult of partialResults) {
+          auditor.record({
+            action: `${ACTIONS.MESSAGE_MOVE_TO_DELETION}.${stepResult.step}`,
+            account: account.address,
+            purpose: input.purpose,
+            targetIds: [input.messageId],
+            dryRun: false,
+            confirmed: true,
+            outcome: stepResult.ok ? "success" : "error",
+            error: stepResult.error,
+          });
+        }
         return { ok, labelId: label?.id, partialResults };
       });
     },
