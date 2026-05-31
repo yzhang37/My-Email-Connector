@@ -105,26 +105,11 @@ export function mergePolicy(policy = {}) {
         merged.globalRepairWarning = "Global permissions record had missing fields and was repaired. The repaired record has been written back to secure store.";
       }
     } else if (result.error === "NOT_FOUND") {
-      // First run: create empty template in secure store.
-      // Skip during test runs to avoid polluting operator Keychain.
+      // Global permissions record not found. Use empty template in-memory.
+      // Create the record explicitly via permissions admin commands or promote-to-secure-store.
       const empty = { allowedActions: [], confirmationRequired: [], deniedActions: [] };
-      if (process.env.EMAIL_CONNECTOR_TEST) {
-        merged.permissions = normalizeGlobalPermissions(empty);
-        merged._permissionsSource = "localFile";
-      } else if (!writeSecureStore(ref.service, ref.account, empty).ok) {
-        merged.permissions = normalizeGlobalPermissions({});
-        merged._permissionsSource = "secureStore-broken";
-      } else {
-        // Read back and verify
-        const verify = readSecureStore(ref.service, ref.account);
-        if (verify.ok) {
-          merged.permissions = normalizeGlobalPermissions(verify.data);
-          merged._permissionsSource = "secureStore";
-        } else {
-          merged.permissions = normalizeGlobalPermissions({});
-          merged._permissionsSource = "secureStore-broken";
-        }
-      }
+      merged.permissions = normalizeGlobalPermissions(empty);
+      merged._permissionsSource = "secureStore-missing";
     } else {
       // Corrupt / unreadable → fail closed.
       merged.permissions = normalizeGlobalPermissions({});
