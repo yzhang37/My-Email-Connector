@@ -116,6 +116,8 @@ async function callTool(connector, params) {
     email_send: () => connector.sendMessage(args).then(toolResult),
     email_trash: () => connector.trashMessage(args).then(toolResult),
     email_delete_permanent: () => connector.deletePermanently(args).then(toolResult),
+    email_reply: () => connector.replyMessage(args).then(toolResult),
+    email_forward: () => connector.forwardMessage(args).then(toolResult),
 
     // Emergency Stop & status
     email_emergency_stop_enable: () =>
@@ -501,6 +503,22 @@ function sendTrashToolDescriptors() {
       outputSchema: { type: "object", additionalProperties: true },
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
+    },
+    {
+      name: "email_reply", title: "Reply to a message",
+      description: "Reply to a message. Requires message.reply in allowedActions.",
+      inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageId", "to", "body", "purpose"], properties: { account: { type: "string" }, messageId: { type: "string" }, threadId: { type: "string" }, to: { type: "array", items: { type: "string" } }, cc: { type: "array", items: { type: "string" } }, subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" } } },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
+    },
+    {
+      name: "email_forward", title: "Forward a message",
+      description: "Forward a message. Requires message.forward in allowedActions.",
+      inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageId", "to", "body", "purpose"], properties: { account: { type: "string" }, messageId: { type: "string" }, to: { type: "array", items: { type: "string" } }, cc: { type: "array", items: { type: "string" } }, subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" } } },
+      outputSchema: { type: "object", additionalProperties: true },
+      securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
     },
   ];
 }

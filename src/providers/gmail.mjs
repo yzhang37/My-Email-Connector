@@ -256,6 +256,33 @@ export function createGmailProvider(account, options = {}) {
       return { ok: true, messageId: response.id, threadId: response.threadId };
     },
 
+    async replyMessage({ threadId, messageId, to, cc, subject, body }) {
+      const token = await accessToken();
+      const refs = messageId ? `<${messageId}>` : "";
+      const message = buildMimeMessage({ to, cc, subject: `Re: ${subject || ""}`, body, extraHeaders: { "In-Reply-To": refs, "References": refs } });
+      const raw = Buffer.from(message).toString("base64url");
+      const url = new URL(`${GMAIL_API}/messages/send`);
+      url.searchParams.set("uploadType", "media");
+      // Send via messages/send with threadId
+      const gmailUrl = new URL(`${GMAIL_API}/messages/send`);
+      const payload = { raw, threadId };
+      const response = await fetchJson(gmailUrl, token, "GMAIL_REPLY_FAILED", {
+        method: "POST", body: JSON.stringify(payload), headers: { "content-type": "application/json" },
+      });
+      return { ok: true, messageId: response.id, threadId: response.threadId };
+    },
+
+    async forwardMessage({ messageId, to, cc, subject, body }) {
+      const token = await accessToken();
+      const message = buildMimeMessage({ to, cc, subject: `Fwd: ${subject || ""}`, body });
+      const raw = Buffer.from(message).toString("base64url");
+      const url = new URL(`${GMAIL_API}/messages/send`);
+      const response = await fetchJson(url, token, "GMAIL_FORWARD_FAILED", {
+        method: "POST", body: JSON.stringify({ raw }), headers: { "content-type": "application/json" },
+      });
+      return { ok: true, messageId: response.id, threadId: response.threadId };
+    },
+
     // ── Trash / delete ────────────────────────────────────────────
 
     async trashMessage({ id }) {
@@ -382,12 +409,15 @@ function decodeBase64Url(value) {
   return Buffer.from(String(value).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
 }
 
-function buildMimeMessage({ to, cc, bcc, subject, body }) {
+function buildMimeMessage({ to, cc, bcc, subject, body, extraHeaders = {} }) {
   const lines = [];
   lines.push(`To: ${(to || []).join(", ")}`);
   if (cc && cc.length) lines.push(`Cc: ${cc.join(", ")}`);
   if (bcc && bcc.length) lines.push(`Bcc: ${bcc.join(", ")}`);
   lines.push(`Subject: =?UTF-8?B?${Buffer.from(subject || "").toString("base64")}?=`);
+  for (const [k, v] of Object.entries(extraHeaders)) {
+    if (v) lines.push(`${k}: ${v}`);
+  }
   lines.push("Content-Type: text/plain; charset=UTF-8");
   lines.push("");
   lines.push(body || "");

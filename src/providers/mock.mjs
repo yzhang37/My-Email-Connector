@@ -155,6 +155,20 @@ export function createMockProvider(account, options = {}) {
       return { ok: true, messageId: id };
     },
 
+    async replyMessage({ threadId, messageId, to, cc, subject, body }) {
+      const id = `mock-reply-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, threadId, messageId, to, cc, subject, body, type: "reply" });
+      return { ok: true, messageId: id };
+    },
+
+    async forwardMessage({ messageId, to, cc, subject, body }) {
+      const id = `mock-fwd-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, messageId, to, cc, subject, body, type: "forward" });
+      return { ok: true, messageId: id };
+    },
+
     async trashMessage({ id }) {
       state.trashed = state.trashed || new Set();
       state.trashed.add(id);

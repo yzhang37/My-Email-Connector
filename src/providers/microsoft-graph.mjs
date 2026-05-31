@@ -304,6 +304,20 @@ export function createGraphProvider(account, options = {}) {
       return { ok: true };
     },
 
+    async replyMessage({ threadId, messageId, to, cc, subject, body }) {
+      const token = await accessToken();
+      const msg = { message: { subject: `Re: ${subject || ""}`, body: { contentType: "Text", content: body || "" }, toRecipients: (to || []).map((a) => ({ emailAddress: { address: a } })) } };
+      await fetchJson(new URL(`${GRAPH_API}/messages/${encodeURIComponent(messageId)}/reply`), token, {}, "GRAPH_REPLY_FAILED", { method: "POST", body: JSON.stringify(msg), headers: { "content-type": "application/json" } });
+      return { ok: true };
+    },
+
+    async forwardMessage({ messageId, to, cc, subject, body }) {
+      const token = await accessToken();
+      const msg = { message: { subject: `Fwd: ${subject || ""}`, body: { contentType: "Text", content: body || "" }, toRecipients: (to || []).map((a) => ({ emailAddress: { address: a } })) } };
+      await fetchJson(new URL(`${GRAPH_API}/messages/${encodeURIComponent(messageId)}/forward`), token, {}, "GRAPH_FORWARD_FAILED", { method: "POST", body: JSON.stringify(msg), headers: { "content-type": "application/json" } });
+      return { ok: true };
+    },
+
     // ── Trash / delete ────────────────────────────────────────────
 
     async trashMessage({ id }) {

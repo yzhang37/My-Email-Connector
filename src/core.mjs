@@ -505,6 +505,28 @@ export function createConnector(options = {}) {
       return { ok: true, deleted: isDry ? 0 : ids.length, dryRun: isDry || undefined };
     },
 
+    async replyMessage(input) {
+      requirePurpose(input.purpose, config.policy);
+      guard("email_reply");
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_REPLY, account, purpose: input.purpose, pendingParams: { threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
+      if (!provider.replyMessage) throw new ConnectorError("Reply not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      const result = await w.run([input.messageId], () => provider.replyMessage({ threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body }));
+      if (result.dryRun) return { ok: true, dryRun: true };
+      return result;
+    },
+
+    async forwardMessage(input) {
+      requirePurpose(input.purpose, config.policy);
+      guard("email_forward");
+      const { account, provider } = providerFor(input.account);
+      const w = wrap({ action: ACTIONS.MESSAGE_FORWARD, account, purpose: input.purpose, pendingParams: { messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
+      if (!provider.forwardMessage) throw new ConnectorError("Forward not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      const result = await w.run([input.messageId], () => provider.forwardMessage({ messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body }));
+      if (result.dryRun) return { ok: true, dryRun: true };
+      return result;
+    },
+
     // ── Emergency Stop ─────────────────────────────────────────────────
 
     connectorStatus() {
@@ -767,6 +789,12 @@ async function executeAction(action, account, targetIds, provider, payload = {},
     // Send / trash
     case "message.send":
       await provider.sendMessage({ to: payload.to || [], cc: payload.cc, bcc: payload.bcc, subject: payload.subject, body: payload.body });
+      return { ok: true, action, targetIds };
+    case "message.reply":
+      if (id) await provider.replyMessage({ threadId: payload.threadId, messageId: id, to: payload.to || [], cc: payload.cc, subject: payload.subject, body: payload.body });
+      return { ok: true, action, targetIds };
+    case "message.forward":
+      if (id) await provider.forwardMessage({ messageId: id, to: payload.to || [], cc: payload.cc, subject: payload.subject, body: payload.body });
       return { ok: true, action, targetIds };
     case "message.trash":
       for (const tid of targetIds) {
