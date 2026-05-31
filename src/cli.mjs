@@ -187,7 +187,6 @@ export async function runCli(argv) {
         subject: options.subject,
         body: options.body,
         purpose: options.purpose,
-        confirm: options.confirm,
       }));
       return;
     }
