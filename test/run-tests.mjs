@@ -965,6 +965,59 @@ test("message.send is governed by permissions, not hard-blocked", async () => {
   );
 });
 
+test("send confirmation binds to/subject/body and executes", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "scb", provider: "mock", address: "scb@e.com",
+    accountSelectorRules: ["scb"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.send"], confirmationRequired: ["message.send"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.sendMessage({ account: "scb", to: ["z@z.com"], subject: "BindTest", body: "BindBody", purpose: "send bind confirmation test scenario" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, true, "send confirm should succeed");
+});
+
+test("bulk trash confirmation binds all IDs in plan and audit", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "btc", provider: "mock", address: "btc@e.com",
+    accountSelectorRules: ["btc"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.trash"], confirmationRequired: ["message.trash"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.trashMessage({ account: "btc", messageIds: ["mock-001", "mock-002", "mock-003"], purpose: "bulk trash bind confirmation test scenario" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED" && e.safeDetails?.plan?.targetIds?.length === 3; },
+  );
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, true);
+  const audit = connector.listAudit();
+  const entry = audit.entries.find((e) => e.action === "message.trash" && e.confirmed === true);
+  assert.ok(entry, "should have confirmed audit entry");
+  assert.deepEqual(entry.targetIds, ["mock-001", "mock-002", "mock-003"], "audit must record all trash IDs");
+});
+
+test("deletePermanent confirmation binds IDs", async () => {
+  const connector = createConnector({ config: normalizeConfig({ version: 1, accounts: [{
+    accountId: "dpc", provider: "mock", address: "dpc@e.com",
+    accountSelectorRules: ["dpc"], mockFile: "fixtures/mock-mailbox.json",
+    permissions: { inheritGlobal: true, allowedActions: ["message.deletePermanent"], confirmationRequired: ["message.deletePermanent"], deniedActions: [] },
+  }]})});
+  let pid;
+  await assert.rejects(
+    () => connector.deletePermanently({ account: "dpc", messageIds: ["mock-001", "mock-002"], purpose: "delete perm bind confirmation test scenario" }),
+    (e) => { pid = e.safeDetails?.pendingActionId; return e.code === "CONFIRMATION_REQUIRED"; },
+  );
+  const r = await connector.confirmAndExecute(pid);
+  assert.equal(r.ok, true);
+  const audit = connector.listAudit();
+  const entry = audit.entries.find((e) => e.action === "message.deletePermanent" && e.confirmed === true);
+  assert.ok(entry, "should have confirmed audit entry");
+  assert.deepEqual(entry.targetIds, ["mock-001", "mock-002"]);
+});
+
 test("raw.request is permanently forbidden regardless of permissions", () => {
   const connector = createConnector({
     config: normalizeConfig({
