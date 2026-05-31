@@ -583,7 +583,7 @@ export function createConnector(options = {}) {
           }
         }
       });
-      // Per-target audit
+      // Per-target audit (in addition to actionWrapper's overall audit)
       for (const pr of partialResults) {
         auditor.record({
           action: ACTIONS.MESSAGE_TRASH,
@@ -618,7 +618,7 @@ export function createConnector(options = {}) {
           }
         }
       });
-      // Per-target audit
+      // Per-target audit (in addition to actionWrapper's overall audit)
       for (const pr of partialResults) {
         auditor.record({
           action: ACTIONS.MESSAGE_DELETE_PERMANENT,
