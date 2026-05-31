@@ -280,6 +280,55 @@ export function createGraphProvider(account, options = {}) {
       await fetchJson(url, token, {}, "GRAPH_DRAFT_DELETE_FAILED", { method: "DELETE" });
       return { ok: true };
     },
+
+    // ── Send ───────────────────────────────────────────────────────
+
+    async sendMessage({ to, cc, bcc, subject, body }) {
+      const token = await accessToken();
+      const message = {
+        message: {
+          subject,
+          body: { contentType: "Text", content: body || "" },
+          toRecipients: (to || []).map((addr) => ({ emailAddress: { address: addr } })),
+          ccRecipients: (cc || []).map((addr) => ({ emailAddress: { address: addr } })),
+          bccRecipients: (bcc || []).map((addr) => ({ emailAddress: { address: addr } })),
+        },
+      };
+      const response = await fetchJson(
+        new URL(`${GRAPH_API}/sendMail`),
+        token,
+        {},
+        "GRAPH_SEND_FAILED",
+        { method: "POST", body: JSON.stringify(message), headers: { "content-type": "application/json" } },
+      );
+      return { ok: true };
+    },
+
+    // ── Trash / delete ────────────────────────────────────────────
+
+    async trashMessage({ id }) {
+      const token = await accessToken();
+      await fetchJson(
+        new URL(`${GRAPH_API}/messages/${encodeURIComponent(id)}/move`),
+        token,
+        {},
+        "GRAPH_TRASH_FAILED",
+        { method: "POST", body: JSON.stringify({ destinationId: "deleteditems" }), headers: { "content-type": "application/json" } },
+      );
+      return { ok: true, id };
+    },
+
+    async deletePermanent({ id }) {
+      const token = await accessToken();
+      await fetchJson(
+        new URL(`${GRAPH_API}/messages/${encodeURIComponent(id)}`),
+        token,
+        {},
+        "GRAPH_DELETE_FAILED",
+        { method: "DELETE" },
+      );
+      return { ok: true, id };
+    },
   };
 }
 
