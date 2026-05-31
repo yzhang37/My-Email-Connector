@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import crypto from "node:crypto";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Pending Actions — confirmation flow for high-risk operations
@@ -102,8 +103,8 @@ export function confirmPendingAction(pendingActionId) {
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function generateId({ accountId, action, targetIds, createdAt }) {
-  const raw = `${accountId}\0${action}\0${targetIds.join(",")}\0${createdAt}\0${Math.random()}`;
-  return createHash("sha256").update(raw).digest("hex").slice(0, 8);
+  const raw = `${accountId}\0${action}\0${targetIds.join(",")}\0${createdAt}\0${crypto.randomBytes(16).toString("hex")}`;
+  return createHash("sha256").update(raw).digest("hex").slice(0, 16);
 }
 
 function cleanExpired() {
