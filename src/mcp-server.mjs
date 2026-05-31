@@ -478,16 +478,16 @@ function auditToolDescriptors() {
 function sendTrashToolDescriptors() {
   return [
     {
-      name: "email_send", title: "Send email (Phase 8 stub)",
-      description: "Send an email. Requires message.send in allowedActions. Provider not yet implemented.",
+      name: "email_send", title: "Send email",
+      description: "Send an email message. Requires message.send in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "to", "subject", "body", "purpose"], properties: { account: { type: "string" }, to: { type: "array", items: { type: "string" } }, subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" } } },
       outputSchema: { type: "object", additionalProperties: true },
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
     },
     {
-      name: "email_trash", title: "Trash messages (Phase 8 stub)",
-      description: "Move messages to trash. Requires message.trash in allowedActions. Provider not yet implemented.",
+      name: "email_trash", title: "Move messages to trash",
+      description: "Move messages to trash. Requires message.trash in allowedActions.",
       inputSchema: { type: "object", additionalProperties: false, required: ["account", "messageIds", "purpose"], properties: { account: { type: "string" }, messageIds: { type: "array", items: { type: "string" } }, purpose: { type: "string" } } },
       outputSchema: { type: "object", additionalProperties: true },
       securitySchemes: [{ type: "noauth" }], _meta: { securitySchemes: [{ type: "noauth" }] },

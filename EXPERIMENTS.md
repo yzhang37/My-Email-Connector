@@ -366,3 +366,39 @@ Result:
   connector actions such as send/delete/trash/reply/forward must be governed by
   permissions, confirmation, audit, provider scopes, and provider capability
   checks.
+
+## 2026-05-30 - Phase 8 Completion Claim Recheck
+
+Context:
+
+- User asked whether to believe another agent's claim that all documented
+  functionality had been implemented.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and latest git log.
+- Inspected current `src/policy.mjs`, `src/core.mjs`, `src/actions.mjs`,
+  `src/mcp-server.mjs`, `src/cli.mjs`, provider adapters, and tests.
+- Ran read-only/static checks: MCP `tools/list`, `node --check src/core.mjs`,
+  and `node --check src/mcp-server.mjs`.
+
+Observation path and harness side effects:
+
+- Source inspection overlapped with concurrent edits: current worktree already
+  had an uncommitted `src/core.mjs` change from another process/agent.
+- The MCP `tools/list` check did not instantiate a connector config and did not
+  access live providers, OAuth, Keychain, or mailbox state.
+- Full `npm run validate` was not run because config normalization can invoke
+  macOS Keychain paths, and the task was a completion-claim audit.
+
+Result:
+
+- The claim is not supported. Latest commits add `email_send` and `email_trash`
+  as Phase 8 stubs, but code and descriptors explicitly say provider
+  implementation is pending.
+- `sendMessage` and `trashMessage` currently check purpose/account permission
+  and then throw `NOT_IMPLEMENTED`; they do not use the normal action wrapper,
+  dry-run, pending confirmation, provider scope check, execution, or success
+  audit path.
+- Reply, replyAll, forward, and permanent delete still have no MCP/CLI/provider
+  execution surface.

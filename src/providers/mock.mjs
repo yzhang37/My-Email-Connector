@@ -145,6 +145,28 @@ export function createMockProvider(account, options = {}) {
       state.deleteDraft(id);
       return { ok: true };
     },
+
+    // ── Send / trash ────────────────────────────────────────────────
+
+    async sendMessage({ to, cc, bcc, subject, body }) {
+      const id = `mock-sent-${state.sentCount++ || 1}`;
+      state.sentMessages = state.sentMessages || [];
+      state.sentMessages.push({ id, to, cc, bcc, subject, body });
+      return { ok: true, messageId: id };
+    },
+
+    async trashMessage({ id }) {
+      state.trashed = state.trashed || new Set();
+      state.trashed.add(id);
+      state.removeFromInbox(id);
+      return { ok: true, id };
+    },
+
+    async deletePermanent({ id }) {
+      state.permanentlyDeleted = state.permanentlyDeleted || new Set();
+      state.permanentlyDeleted.add(id);
+      return { ok: true, id };
+    },
   };
 }
 

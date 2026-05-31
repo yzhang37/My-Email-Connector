@@ -240,6 +240,37 @@ export function createGmailProvider(account, options = {}) {
       await fetchJson(url, token, "GMAIL_DRAFT_DELETE_FAILED", { method: "DELETE" });
       return { ok: true };
     },
+
+    // ── Send ───────────────────────────────────────────────────────
+
+    async sendMessage({ to, cc, bcc, subject, body }) {
+      const token = await accessToken();
+      const message = buildMimeMessage({ to, cc, bcc, subject, body });
+      const raw = Buffer.from(message).toString("base64url");
+      const url = new URL(`${GMAIL_API}/messages/send`);
+      const response = await fetchJson(url, token, "GMAIL_SEND_FAILED", {
+        method: "POST",
+        body: JSON.stringify({ raw }),
+        headers: { "content-type": "application/json" },
+      });
+      return { ok: true, messageId: response.id, threadId: response.threadId };
+    },
+
+    // ── Trash / delete ────────────────────────────────────────────
+
+    async trashMessage({ id }) {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(id)}/trash`);
+      await fetchJson(url, token, "GMAIL_TRASH_FAILED", { method: "POST" });
+      return { ok: true, id };
+    },
+
+    async deletePermanent({ id }) {
+      const token = await accessToken();
+      const url = new URL(`${GMAIL_API}/messages/${encodeURIComponent(id)}`);
+      await fetchJson(url, token, "GMAIL_DELETE_FAILED", { method: "DELETE" });
+      return { ok: true, id };
+    },
   };
 }
 
@@ -349,4 +380,16 @@ function extractGmailText(payload) {
 
 function decodeBase64Url(value) {
   return Buffer.from(String(value).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+}
+
+function buildMimeMessage({ to, cc, bcc, subject, body }) {
+  const lines = [];
+  lines.push(`To: ${(to || []).join(", ")}`);
+  if (cc && cc.length) lines.push(`Cc: ${cc.join(", ")}`);
+  if (bcc && bcc.length) lines.push(`Bcc: ${bcc.join(", ")}`);
+  lines.push(`Subject: =?UTF-8?B?${Buffer.from(subject || "").toString("base64")}?=`);
+  lines.push("Content-Type: text/plain; charset=UTF-8");
+  lines.push("");
+  lines.push(body || "");
+  return lines.join("\r\n");
 }

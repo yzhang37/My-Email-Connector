@@ -465,17 +465,19 @@ export function createConnector(options = {}) {
     async sendMessage(input) {
       requirePurpose(input.purpose, config.policy);
       guard("email_send");
-      const { account } = providerFor(input.account);
+      const { account, provider } = providerFor(input.account);
       if (account.permissions) assertWriteAllowed(ACTIONS.MESSAGE_SEND, config.policy, account.permissions);
-      throw new ConnectorError("message.send provider not yet implemented (Phase 8).", { code: "NOT_IMPLEMENTED" });
+      if (!provider.sendMessage) throw new ConnectorError("Send not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      return provider.sendMessage({ to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body });
     },
 
     async trashMessage(input) {
       requirePurpose(input.purpose, config.policy);
       guard("email_trash");
-      const { account } = providerFor(input.account);
+      const { account, provider } = providerFor(input.account);
       if (account.permissions) assertWriteAllowed(ACTIONS.MESSAGE_TRASH, config.policy, account.permissions);
-      throw new ConnectorError("message.trash provider not yet implemented (Phase 8).", { code: "NOT_IMPLEMENTED" });
+      if (!provider.trashMessage) throw new ConnectorError("Trash not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      return provider.trashMessage({ id: input.messageIds?.[0] });
     },
 
     // ── Emergency Stop ─────────────────────────────────────────────────

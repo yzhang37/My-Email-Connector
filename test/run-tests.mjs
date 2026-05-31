@@ -943,11 +943,10 @@ test("message.send is governed by permissions, not hard-blocked", async () => {
     }],
   });
   const connector = createConnector({ config });
-  await assert.rejects(
-    () => connector.sendMessage({ account: "send_ok", to: ["x@y.com"], subject: "s", body: "b", purpose: "send permission gate end to end test" }),
-    (e) => e.code === "NOT_IMPLEMENTED",
-    "should pass permission gate and hit NOT_IMPLEMENTED",
-  );
+  // send in allowedActions → should work with mock provider
+  const r = await connector.sendMessage({ account: "send_ok", to: ["x@y.com"], subject: "s", body: "b", purpose: "send permission gate end to end test" });
+  assert.ok(r.ok, "send should succeed when allowed by permissions");
+  assert.ok(r.messageId, "should return messageId");
 
   // send NOT in allowedActions → PERMISSION_DENIED before NOT_IMPLEMENTED
   const config2 = normalizeConfig({
