@@ -2256,3 +2256,13 @@ Result:
 观察路径和工具副作用：只读检查 `git status --short`、`AGENTS.md`、`PLAN.md`、`REPOSITORY_DRIFT_TODO.md` 和近期 `EXPERIMENTS.md`；随后进行文档编辑和 `git diff --check`。没有运行测试、live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作。
 
 结果：`REPOSITORY_DRIFT_TODO.md` 已退休；当前 drift 信息由 `PLAN.md` 的 Completed State、Current Work 和 Validation caveat 承接。
+
+## 2026-05-31 - HIGH_RISK_ACTION_TODO retired into PLAN
+
+背景：用户要求把当前 `HIGH_RISK_ACTION_TODO.md` 的所有内容，包括完成项和未完成项，全部迁移到 `PLAN.md`，然后删除该文档。
+
+动作：重新读取 `AGENTS.md`、`PLAN.md`、近期 `EXPERIMENTS.md` 和当前 `HIGH_RISK_ACTION_TODO.md`；将待确认流程、审计覆盖、Provider Scope 与语义、策略与安全存储、接口暴露与产品决策、验证规则全部迁入 `PLAN.md` 的 Retired High-Risk Action TODO 小节，并保留完成、DEFER、产品/API 决策和验证状态。同步更新 `RESOURCE_WARNING.md` 中仍指向 `HIGH_RISK_ACTION_TODO.md` 的活文档引用，随后删除 `HIGH_RISK_ACTION_TODO.md`。
+
+观察路径和工具副作用：只读检查 `git status --short`、`AGENTS.md`、`PLAN.md`、`EXPERIMENTS.md`、`HIGH_RISK_ACTION_TODO.md`、`RESOURCE_WARNING.md` 和全仓库 `rg` 引用；随后进行 Markdown 编辑、文件删除、`git diff --check` 和 `npm run validate`。验证 harness 执行 CLI help 和离线 `test/run-tests.mjs`。没有运行 live Gmail、Microsoft Graph、OAuth、provider 或 mailbox 操作，没有读取或写入真实 Keychain。
+
+结果：`HIGH_RISK_ACTION_TODO.md` 已退役删除；当前高风险动作清单由 `PLAN.md` 承接，`RESOURCE_WARNING.md` 不再把该文件作为活位置引用；`git diff --check` 通过；`npm run validate` 通过 146 个离线测试。

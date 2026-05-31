@@ -178,7 +178,7 @@
   - 验证：`replyAll has no silent fallback to reply` 回归测试。
 
 - [x] 关闭 Gmail permanent-delete scope preflight 作为外部事实阻塞项。
-  - 位置：`PLAN.md`、`HIGH_RISK_ACTION_TODO.md`、`src/scope-check.mjs`、`test/run-tests.mjs`。
+  - 位置：`PLAN.md`、`src/scope-check.mjs`、`test/run-tests.mjs`。
   - 问题：旧 TODO 把 Gmail `message.deletePermanent` 的本地 configured-scope 映射写成“必须查官方文档才能修”，但 `PLAN.md` 已经接受三层诊断模型：connector permission errors、configured provider-scope preflight、actual provider failures；不做 live granted-scope verification 或 provider 401/403 normalization。
   - 影响：后续 Coder 会把一个已被产品决策重定向的问题重新扫成“外部事实 blocker”。
   - 修复：清单已改为不再把 Gmail scope 官方事实当作本地代码修复阻塞；真实 Gmail 授权失败以 provider 返回的安全化 `GMAIL_*` / OAuth 错误为准。
@@ -279,12 +279,12 @@
   - 修复：旧 `FIRST_RUN_ISSUES.md` 内容已合并到 `PLAN.md` 的已完成状态，旧清单随后退役删除。
   - 验证：first-run 相关闭环由 `PLAN.md`、`EXPERIMENTS.md` 和 129-test validation 记录承接。
 
-- [ ] 更新 `HIGH_RISK_ACTION_TODO.md` 与当前实现状态。
-  - 位置：`HIGH_RISK_ACTION_TODO.md`、`src/core.mjs`、`src/providers/*`。
-  - 问题：旧问题是该清单需要跟随代码修复实时关闭，避免变成第二份过时计划。
+- [x] 退役 `HIGH_RISK_ACTION_TODO.md`，将当前高风险动作清单迁入 `PLAN.md`。
+  - 位置：`PLAN.md`、`src/core.mjs`、`src/providers/*`。
+  - 问题：旧问题是独立高风险清单需要跟随代码修复实时关闭，容易变成第二份过时计划。
   - 影响：高风险动作修复范围不清。
-  - 修复：当前 `HIGH_RISK_ACTION_TODO.md` 已关闭 raw execution payload hash；confirm-time permission/missing-permissions audit、provider capability audit 和 absent-provider-method test 等未闭环项仍保持打开。
-  - 验证：本轮静态核对 `HIGH_RISK_ACTION_TODO.md` 与 `PLAN.md`、`REPOSITORY_DRIFT_TODO.md`、`src/core.mjs`、`src/pending-actions.mjs` 和测试引用。
+  - 修复：`HIGH_RISK_ACTION_TODO.md` 的完成项、DEFER 项、产品/API 决策和验证规则已迁入 `PLAN.md` 的 Retired High-Risk Action TODO 小节；独立文件已退役删除。
+  - 验证：静态核对当前 `PLAN.md`、原 `HIGH_RISK_ACTION_TODO.md` 内容和测试引用。
 
 - [x] 整理 `PLAN.md` 中历史和当前行为的边界，并退役旧完成日志。
   - 位置：`PLAN.md`、历史完成日志。
@@ -317,7 +317,7 @@
   - 验证：warning、policy、account capabilities、message output 都覆盖。
 
 - [ ] live Gmail / Microsoft Graph validation 不能用 mock 替代。
-  - 位置：`PLAN.md`、`HIGH_RISK_ACTION_TODO.md`。
+  - 位置：`PLAN.md`。
   - 问题：send/trash/delete/reply/replyAll/forward 仍缺真实 provider 验证。
   - 影响：provider adapter 可能只在 mock 下通过。
   - 修复：准备真实 OAuth、测试邮箱、可回滚验证计划，再执行 live validation。
