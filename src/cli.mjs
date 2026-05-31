@@ -230,6 +230,16 @@ export async function runCli(argv) {
       printJson(connector.listAudit());
       return;
     }
+
+    // Send / trash (Phase 8 stubs)
+    if (command === "send") {
+      printJson(await connector.sendMessage({ account: options.account, to: options.to ? options.to.split(",") : [], subject: options.subject || "", body: options.body || "", purpose: options.purpose }));
+      return;
+    }
+    if (command === "trash") {
+      printJson(await connector.trashMessage({ account: options.account, messageIds: options.messageIds ? options.messageIds.split(",") : [], purpose: options.purpose }));
+      return;
+    }
   } catch (error) {
     printJson({ ok: false, error: toSafeError(error) });
     process.exitCode = 1;

@@ -457,6 +457,24 @@ export function createConnector(options = {}) {
       return { entries: sharedAuditor().list() };
     },
 
+    // ── Send / reply / forward (Phase 8 — provider implementation pending) ──
+
+    async sendMessage(input) {
+      requirePurpose(input.purpose, config.policy);
+      guard("email_send");
+      const { account } = providerFor(input.account);
+      if (account.permissions) assertWriteAllowed(ACTIONS.MESSAGE_SEND, config.policy, account.permissions);
+      throw new ConnectorError("message.send provider not yet implemented (Phase 8).", { code: "NOT_IMPLEMENTED" });
+    },
+
+    async trashMessage(input) {
+      requirePurpose(input.purpose, config.policy);
+      guard("email_trash");
+      const { account } = providerFor(input.account);
+      if (account.permissions) assertWriteAllowed(ACTIONS.MESSAGE_TRASH, config.policy, account.permissions);
+      throw new ConnectorError("message.trash provider not yet implemented (Phase 8).", { code: "NOT_IMPLEMENTED" });
+    },
+
     // ── Emergency Stop ─────────────────────────────────────────────────
 
     connectorStatus() {

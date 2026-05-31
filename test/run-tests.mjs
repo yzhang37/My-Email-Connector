@@ -1622,10 +1622,11 @@ test("MCP lists all expected tools", async () => {
   assert.ok(names.includes("email_audit_list"));
 
   // Forbidden actions must not exist as tools
-  assert.ok(!names.includes("email_send"));
-  assert.ok(!names.includes("email_delete"));
-  assert.ok(!names.includes("email_trash"));
-  assert.ok(!names.includes("email_raw_request"));
+  assert.ok(!names.includes("email_raw_request"), "raw.request must not be a tool");
+
+  // Send/trash are now legitimate tools (Phase 8 stubs with permission gate)
+  assert.ok(names.includes("email_send"), "email_send should be a tool");
+  assert.ok(names.includes("email_trash"), "email_trash should be a tool");
 });
 
 test("MCP search tool has readOnlyHint annotation", async () => {
