@@ -96,6 +96,10 @@ export function mergePolicy(policy = {}) {
     if (result.ok) {
       merged.permissions = normalizeGlobalPermissions(result.data);
       merged._permissionsSource = "secureStore";
+      // Warn if records had missing fields (repaired silently)
+      if (!Array.isArray(result.data.allowedActions) || !Array.isArray(result.data.confirmationRequired) || !Array.isArray(result.data.deniedActions)) {
+        merged._globalRepairWarning = "Global permissions record had missing fields and was repaired.";
+      }
     } else if (result.error === "NOT_FOUND") {
       // First run: create empty template in secure store.
       // Skip during test runs to avoid polluting operator Keychain.
