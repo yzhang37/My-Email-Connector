@@ -98,7 +98,11 @@ export function mergePolicy(policy = {}) {
       merged._permissionsSource = "secureStore";
       // Warn if records had missing fields (repaired silently)
       if (!Array.isArray(result.data.allowedActions) || !Array.isArray(result.data.confirmationRequired) || !Array.isArray(result.data.deniedActions)) {
-        merged._globalRepairWarning = "Global permissions record had missing fields and was repaired.";
+        // Write repaired record back to secure store.
+        if (!process.env.EMAIL_CONNECTOR_TEST) {
+          writeSecureStore(ref.service, ref.account, merged.permissions);
+        }
+        merged.globalRepairWarning = "Global permissions record had missing fields and was repaired. The repaired record has been written back to secure store.";
       }
     } else if (result.error === "NOT_FOUND") {
       // First run: create empty template in secure store.

@@ -581,6 +581,7 @@ export function createConnector(options = {}) {
       return {
         emergencyStop: emergencyStop.emergencyStopStatus(),
         configPath: config.path || null,
+        globalRepairWarning: config.policy.globalRepairWarning || null,
         accounts: config.accounts.map((a) => ({
           accountId: a.accountId,
           address: a.address,
@@ -759,7 +760,7 @@ function publicPolicy(policy) {
     dryRun: policy.dryRun || false,
     reviewLabel: policy.reviewLabel || "Review",
     deletionCandidateLabel: policy.deletionCandidateLabel || "Deletion Candidate",
-    _globalRepairWarning: policy._globalRepairWarning || null,
+    _globalRepairWarning: policy.globalRepairWarning || null,
   };
 }
 
