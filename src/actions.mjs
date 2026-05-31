@@ -1,4 +1,5 @@
 import { ConnectorError, toSafeError } from "./errors.mjs";
+import { confirmationRequiredError } from "./error-factory.mjs";
 import { assertNotEmergencyStopped as defaultAssertNotEmergencyStopped } from "./emergency-stop.mjs";
 import { sharedAuditor } from "./audit.mjs";
 import { createPendingAction } from "./pending-actions.mjs";
@@ -56,18 +57,12 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
             boundContent: { ...safe, targetIds },
             executionPayload: { ...exec },
           });
-          throw new ConnectorError(
-            `Action "${action}" requires confirmation. Use email_pending_action_confirm.`,
-            {
-              code: "CONFIRMATION_REQUIRED",
-              safeDetails: {
-                action,
-                decisionSources: e.safeDetails?.decisionSources || [],
-                pendingActionId: pending.pendingActionId,
-                expiresAt: pending.expiresAt,
-                plan: pending.plan,
-              },
-            },
+          throw confirmationRequiredError(
+            action,
+            pending.pendingActionId,
+            pending.expiresAt,
+            pending.plan,
+            e.safeDetails?.decisionSources || [],
           );
         }
         // Audit any other gate failure (PERMISSION_DENIED, CONFIG_ERROR, etc.)
