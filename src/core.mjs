@@ -585,8 +585,8 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_REPLY_ALL, account, purpose: input.purpose, pendingParams: { threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
-      if (!provider.replyAllMessage && !provider.replyMessage) throw new ConnectorError("Reply-all not supported by this provider.", { code: "NOT_IMPLEMENTED" });
-      const fn = provider.replyAllMessage || provider.replyMessage;
+      if (!provider.replyAllMessage) throw new ConnectorError("Reply-all not supported by this provider.", { code: "NOT_IMPLEMENTED" });
+      const fn = provider.replyAllMessage;
       const result = await w.run([input.messageId], () => fn({ threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body }));
       if (result.dryRun) return { ok: true, dryRun: true };
       return result;
@@ -876,8 +876,7 @@ async function executeAction(action, account, targetIds, provider, payload = {},
       return { ok: true, action, targetIds };
     case "message.replyAll":
       if (id) {
-        const fn = provider.replyAllMessage || provider.replyMessage;
-        await fn({ threadId: payload.threadId, messageId: id, to: payload.to || [], cc: payload.cc, subject: payload.subject, body: payload.body });
+        await provider.replyAllMessage({ threadId: payload.threadId, messageId: id, to: payload.to || [], cc: payload.cc, subject: payload.subject, body: payload.body });
       }
       return { ok: true, action, targetIds };
     case "message.forward":
