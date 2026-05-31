@@ -272,8 +272,8 @@ function uniqAppend(existing, additions) {
 function readOrInitKeychainPermissions(ref) {
   const result = readSecureStore(ref.service, ref.account);
   if (result.ok) return { perms: result.data, error: null };
-  // NOT_FOUND → return null perms (caller should initialize)
-  if (result.error === "NOT_FOUND") return { perms: null, error: null };
+  // NOT_FOUND → fail closed (record should exist if permissionsRef is set)
+  if (result.error === "NOT_FOUND") return { perms: null, error: new ConnectorError(`Secure store record for ${ref.service} not found. Use permissions repair to create it.`, { code: "CONFIG_ERROR" }) };
   // Corrupt / unreadable → propagate error
   return { perms: null, error: new ConnectorError(`Secure store record for ${ref.service} is unreadable: ${result.reason}`, { code: "CONFIG_ERROR" }) };
 }
