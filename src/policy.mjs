@@ -8,6 +8,7 @@ import {
 import { readSecureStore, writeSecureStore } from "./secure-store.mjs";
 import { ACTIONS, FORBIDDEN_ACTIONS, isReadAction as isReadActionFromRegistry } from "./action-registry.mjs";
 import { resolveGlobalPermissions } from "./policy-resolution.mjs";
+import { configError, permissionDeniedError } from "./error-factory.mjs";
 
 // Re-export for backwards compatibility
 export { ACTIONS, FORBIDDEN_ACTIONS } from "./action-registry.mjs";
@@ -73,7 +74,7 @@ export function requirePurpose(purpose, policy) {
   if (typeof purpose !== "string" || purpose.trim().length < 8) {
     throw new ConnectorError("A short purpose is required for every mailbox read.", {
       code: "PURPOSE_REQUIRED",
-    });
+    }); // Uses ConnectorError directly — distinct error shape
   }
 }
 
@@ -82,7 +83,7 @@ export function assertExplicitAccount({ account, all }, config) {
     if (!config.policy.allowAllAccountsSearch) {
       throw new ConnectorError("Cross-account search is disabled by policy.", {
         code: "CROSS_ACCOUNT_DISABLED",
-      });
+      }); // Uses ConnectorError directly — distinct error shape
     }
     return;
   }
@@ -100,9 +101,9 @@ export function assertExplicitAccount({ account, all }, config) {
 export function assertWriteAllowed(action, policy, accountPermissions) {
   // Global permissionsRef broken → fail all actions.
   if (policy._permissionsSource === "secureStore-broken") {
-    throw new ConnectorError(
+    throw configError(
       "Global permissionsRef is set but the secure store record cannot be read. Repair global permissions.",
-      { code: "CONFIG_ERROR", safeDetails: { scope: "global" } },
+      { scope: "global" },
     );
   }
 
@@ -130,15 +131,12 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
     }
 
     if (result.decision === "DENY") {
-      throw new ConnectorError(
+      throw permissionDeniedError(
+        action,
         explainPermissionDenial(action, "", result).message,
         {
-          code: "PERMISSION_DENIED",
-          safeDetails: {
-            action,
-            decisionSources: result.decisionSources,
-            matchedPermissionRules: result.matchedRules,
-          },
+          decisionSources: result.decisionSources,
+          matchedPermissionRules: result.matchedRules,
         },
       );
     }
@@ -161,9 +159,9 @@ export function assertWriteAllowed(action, policy, accountPermissions) {
   }
 
   // No account permissions configured → CONFIG_ERROR.
-  throw new ConnectorError(
+  throw configError(
     "This account has no permissions configured. Every account must have a permissions field or permissionsRef.",
-    { code: "CONFIG_ERROR", safeDetails: { action } },
+    { action },
   );
 }
 
