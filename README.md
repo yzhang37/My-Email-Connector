@@ -96,8 +96,6 @@ rules. `email_search` and `email_get_message` accept only strings listed in
 `accountSelectorRules`, or sentences containing one configured account rule.
 Legacy configs with `alias` still load, but `alias` is compatibility-only and
 never participates in selector matching.
-The field name `accountNames` has no selector-matching behavior in this
-version; leave selector text in `accountSelectorRules`.
 
 ### macOS Keychain Secret Refs
 

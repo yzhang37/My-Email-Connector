@@ -121,37 +121,6 @@ test("normalizes configured account selector rules", () => {
   assert.deepEqual(config.accounts[0].accountSelectorRules, ["my BU mailbox", "school mail"]);
 });
 
-test("accountNames is ignored by selector matching", async () => {
-  const connector = connectorWithAccounts([
-    {
-      accountId: "future_field",
-      provider: "mock",
-      address: "future@example.com",
-      displayName: "Future Mail",
-      accountNames: ["Future Alias"],
-      accountSelectorRules: ["Future Selector"],
-      mockFile: "fixtures/mock-mailbox.json",
-    },
-  ]);
-
-  await assert.rejects(() => connector.search({
-    account: "Future Alias",
-    query: "contract",
-    purpose: "Verify future field is ignored by selector matching.",
-  }), /Unknown or disabled account selector/);
-
-  const output = await connector.search({
-    account: "Future Selector",
-    query: "contract",
-    purpose: "Verify explicit selector rule still works.",
-  });
-  assert.equal(output.results[0].accountId, "future_field");
-
-  const publicAccounts = connector.listAccounts();
-  assert.equal(Object.prototype.hasOwnProperty.call(publicAccounts.accounts[0], "accountNames"), false);
-  assert.deepEqual(publicAccounts.accounts[0].accountSelectorRules, ["Future Selector"]);
-});
-
 test("rejects conflicting accountId and legacy alias", () => {
   assert.throws(() => normalizeConfig({
     version: 1,

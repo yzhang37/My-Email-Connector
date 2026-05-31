@@ -11,7 +11,7 @@ Email Connector.
 ## Rules
 
 - Prefer the user's natural mailbox selector, such as an email address, display
-  name, or configured `accountNames` entry. Internal aliases are accepted but
+  name, or a configured `accountSelectorRules` entry. Internal aliases are accepted but
   should not be exposed to the user unless they ask for configuration details.
 - Include a short `purpose` for every `email_search` and `email_get_message`.
 - Prefer searching one account. Use `all=true` only when policy allows it and

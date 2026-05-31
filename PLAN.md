@@ -85,9 +85,7 @@ Hard principles:
   identifier and output field, not a selector rule. `address` and
   `displayName` are metadata only and do not participate in selector matching.
   Legacy `alias` config is accepted only as a compatibility source for
-  `accountId`; it does not participate in selector matching. `accountNames` is
-  intentionally ignored by selector matching in this version so it can be
-  reused later.
+  `accountId`; it does not participate in selector matching.
 - Target account matching design is documented in `中文规则.md`: rules and
   search text are normalized and compiled into symbol sequences containing
   tokens plus explicit `space`, `punctuation_splitter`, and `script_boundary`
@@ -144,7 +142,7 @@ Hard principles:
 - `accountId` is the safe stable config identifier used for provider routing,
   audit records, outputs, and recommended secret reference names.
 - User-facing calls use only configured selector rules. `address`,
-  `displayName`, legacy `alias`, `accountId`, and `accountNames` do not become
+  `displayName`, legacy `alias`, and `accountId` do not become
   implicit selector rules.
 - `accountSelectorRules` are explicit account rules supplied by the operator. Rule
   tokenization represents boundaries as explicit symbols: `MeeBoss Internal`
@@ -217,8 +215,7 @@ Hard principles:
   participate in account selector matching. Conflicting `accountId` and
   `alias` values fail closed.
 - 2026-05-29: The explicit selector-rule field is renamed to
-  `accountSelectorRules`. `accountNames` no longer participates in selector
-  matching and is left unused for possible future semantics.
+  `accountSelectorRules`. Legacy `accountNames` field was removed.
 - 2026-05-29: `address` and `displayName` were removed from compiled selector
   rules. Only `accountSelectorRules` participates in selector matching.
 

@@ -17,7 +17,7 @@ flowchart LR
 Agents call the MCP server or CLI with mailbox selectors, queries, message ids,
 and purposes. A mailbox selector is a string listed in
 `accountSelectorRules`, or a sentence containing one configured account rule.
-`address`, `displayName`, legacy `alias`, `accountId`, and `accountNames` are
+`address`, `displayName`, legacy `alias`, and `accountId` are
 not implicit selector rules. Agents do not receive OAuth refresh tokens or
 client secrets.
 
