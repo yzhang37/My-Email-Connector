@@ -402,3 +402,46 @@ Result:
   audit path.
 - Reply, replyAll, forward, and permanent delete still have no MCP/CLI/provider
   execution surface.
+
+## 2026-05-30 - Phase 8 Completion Claim Recheck After Provider Commits
+
+Context:
+
+- User asked again whether to believe the claim that all documented functionality
+  is now implemented after additional commits.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, and recent `EXPERIMENTS.md`.
+- Inspected latest git log, `src/policy.mjs`, `src/core.mjs`,
+  `src/actions.mjs`, `src/mcp-server.mjs`, `src/cli.mjs`, Gmail/mock/Graph
+  provider adapters, tests, `PLAN.md`, `README.md`, `DONE.md`, and
+  `Per-Account Permissions Plan.md`.
+- Ran static/read-only checks: `node --check src/core.mjs`,
+  `node --check src/mcp-server.mjs`, and MCP `tools/list`.
+
+Observation path and harness side effects:
+
+- Static source review only; no live Gmail/Microsoft Graph/OAuth calls were
+  made.
+- The MCP `tools/list` check did not instantiate connector config and did not
+  access Keychain or mailbox state.
+- Full `npm run validate` was not run because the question was a safety
+  completion audit and the current normalization path may invoke macOS Keychain.
+
+Result:
+
+- The claim is still not supported. The latest commits add Gmail/mock provider
+  implementations for send/trash/deletePermanent and expose `email_send` and
+  `email_trash`, but `sendMessage` and `trashMessage` still bypass the central
+  `actionWrapper`.
+- Because of that bypass, send/trash do not get the documented full chain:
+  dry-run, pending confirmation, provider scope check, success/error audit,
+  warning output, and missing-permissions fail-closed behavior.
+- `reply`, `replyAll`, `forward`, and a connector-surfaced
+  `deletePermanent` path remain absent from MCP/CLI/core execution surfaces.
+- Microsoft Graph still has no send/trash/deletePermanent implementation.
+- `email_trash` accepts `messageIds` but the core implementation only acts on
+  the first id.
+- Active docs still mark Phase 8 / high-risk mail actions as implementation
+  drift or not closed.

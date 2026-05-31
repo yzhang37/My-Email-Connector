@@ -466,18 +466,22 @@ export function createConnector(options = {}) {
       requirePurpose(input.purpose, config.policy);
       guard("email_send");
       const { account, provider } = providerFor(input.account);
-      if (account.permissions) assertWriteAllowed(ACTIONS.MESSAGE_SEND, config.policy, account.permissions);
+      const w = wrap({ action: ACTIONS.MESSAGE_SEND, account, purpose: input.purpose });
       if (!provider.sendMessage) throw new ConnectorError("Send not supported by this provider.", { code: "NOT_IMPLEMENTED" });
-      return provider.sendMessage({ to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body });
+      return w.run([], () => provider.sendMessage({ to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body }));
     },
 
     async trashMessage(input) {
       requirePurpose(input.purpose, config.policy);
       guard("email_trash");
+      const ids = input.messageIds || [];
       const { account, provider } = providerFor(input.account);
-      if (account.permissions) assertWriteAllowed(ACTIONS.MESSAGE_TRASH, config.policy, account.permissions);
+      const w = wrap({ action: ACTIONS.MESSAGE_TRASH, account, purpose: input.purpose });
       if (!provider.trashMessage) throw new ConnectorError("Trash not supported by this provider.", { code: "NOT_IMPLEMENTED" });
-      return provider.trashMessage({ id: input.messageIds?.[0] });
+      for (const id of ids) {
+        await w.run([id], () => provider.trashMessage({ id }));
+      }
+      return { ok: true, trashed: ids.length };
     },
 
     // ── Emergency Stop ─────────────────────────────────────────────────
