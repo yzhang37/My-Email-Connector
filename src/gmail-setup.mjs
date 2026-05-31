@@ -19,7 +19,7 @@ const DEFAULT_GOOGLE_OAUTH_PROFILE = "main";
 export async function runGmailSetup(options = {}) {
   const prompt = createPrompt();
   try {
-    const requestedAccountId = resolveAccountIdInput(options.accountId, options.alias);
+    const requestedAccountId = resolveAccountIdInput(options.accountId);
     const accountId = await valueOrPrompt(prompt, requestedAccountId, "Account ID, e.g. gmail_personal_1");
     const address = await valueOrPrompt(prompt, options.address, "Gmail address");
     const port = options.port ? Number(options.port) : 0;
@@ -153,8 +153,8 @@ async function exchangeCodeForTokens({ code, clientId, clientSecretRef, redirect
   return response.json || {};
 }
 
-export function upsertGmailAccountConfig({ configPath, accountId, alias, address, clientId, clientSecretRef, oauthClientName, refreshTokenRef }) {
-  const id = resolveAccountIdInput(accountId, alias);
+export function upsertGmailAccountConfig({ configPath, accountId, address, clientId, clientSecretRef, oauthClientName, refreshTokenRef }) {
+  const id = resolveAccountIdInput(accountId);
   const config = readOrCreateConfig(configPath);
   const account = {
     accountId: id,
@@ -185,7 +185,7 @@ export function upsertGmailAccountConfig({ configPath, accountId, alias, address
     deniedActions: [],
   };
 
-  const index = config.accounts.findIndex((item) => (item.accountId || item.alias) === id);
+  const index = config.accounts.findIndex((item) => item.accountId === id);
   if (index >= 0) {
     config.accounts[index] = account;
   } else {
@@ -197,15 +197,8 @@ export function upsertGmailAccountConfig({ configPath, accountId, alias, address
   fs.chmodSync(configPath, 0o600);
 }
 
-function resolveAccountIdInput(accountId, alias) {
-  const configuredAccountId = accountId == null ? "" : String(accountId).trim();
-  const legacyAlias = alias == null ? "" : String(alias).trim();
-  if (configuredAccountId && legacyAlias && configuredAccountId !== legacyAlias) {
-    throw new ConnectorError("accountId and legacy alias must be identical when both are present.", {
-      code: "ACCOUNT_ID_ALIAS_MISMATCH"
-    });
-  }
-  return configuredAccountId || legacyAlias;
+function resolveAccountIdInput(accountId) {
+  return String(accountId || "").trim();
 }
 
 export function listGoogleOAuthClients(config) {
@@ -220,7 +213,7 @@ export function listGoogleOAuthClients(config) {
   const derived = (config.accounts || [])
     .filter((account) => account.enabled !== false && account.provider === "gmail" && account.oauth?.clientId && !explicitClientIds.has(account.oauth.clientId))
     .map((account) => {
-      const accountId = account.accountId || account.alias;
+      const accountId = account.accountId;
       return {
         name: `account:${accountId}`,
         source: "existing-account",

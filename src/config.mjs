@@ -99,15 +99,7 @@ function normalizeAccount(account, accountIds, baseDir) {
     throw new ConnectorError("Each account must be an object.", { code: "INVALID_ACCOUNT" });
   }
 
-  const configuredAccountId = account.accountId == null ? "" : String(account.accountId).trim();
-  const legacyAlias = account.alias == null ? "" : String(account.alias).trim();
-  if (configuredAccountId && legacyAlias && configuredAccountId !== legacyAlias) {
-    throw new ConnectorError("accountId and legacy alias must be identical when both are present.", {
-      code: "ACCOUNT_ID_ALIAS_MISMATCH"
-    });
-  }
-
-  const accountId = configuredAccountId || legacyAlias;
+  const accountId = String(account.accountId || "").trim();
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,62}$/.test(accountId)) {
     throw new ConnectorError("Account accountId must be 2-63 chars: letters, digits, underscore, or hyphen.", {
       code: "INVALID_ACCOUNT_ID"
@@ -166,7 +158,6 @@ function normalizeAccount(account, accountIds, baseDir) {
   return Object.freeze({
     ...account,
     accountId,
-    alias: legacyAlias || undefined,
     provider,
     address,
     displayName,
