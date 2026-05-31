@@ -41,15 +41,10 @@ export function readSecureStore(service, account) {
 
 /**
  * Write a JSON value to macOS Keychain.
+ *
+ * @returns {{ ok: true } | { ok: false, error: string, reason: string }}
  */
 export function writeSecureStore(service, account, data) {
-  // Delete existing item first.
-  spawnSync(
-    "security",
-    ["delete-generic-password", "-s", service, "-a", account],
-    { timeout: 5000 },
-  );
-
   const json = JSON.stringify(data);
   const result = spawnSync(
     "security",
@@ -63,5 +58,24 @@ export function writeSecureStore(service, account, data) {
     { encoding: "utf8", timeout: 5000 },
   );
 
-  return result.status === 0;
+  if (result.status !== 0) {
+    let error = "WRITE_FAILED";
+    const stderr = (result.stderr || "").trim();
+    if (result.error) {
+      if (result.error.code === "ETIMEDOUT" || result.signal === "SIGTERM") {
+        error = "TIMEOUT";
+      } else if (result.error.code === "ENOENT") {
+        error = "SECURITY_MISSING";
+      }
+    } else if (stderr) {
+      if (stderr.includes("write permissions") || stderr.includes("not allowed")) {
+        error = "ACCESS_DENIED";
+      } else if (stderr.includes("invalid") || stderr.includes("Unknown")) {
+        error = "INVALID_INPUT";
+      }
+    }
+    return { ok: false, error, reason: stderr.slice(0, 200) || "security add-generic-password failed" };
+  }
+
+  return { ok: true };
 }

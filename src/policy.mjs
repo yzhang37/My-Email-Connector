@@ -107,7 +107,7 @@ export function mergePolicy(policy = {}) {
       if (process.env.EMAIL_CONNECTOR_TEST) {
         merged.permissions = normalizeGlobalPermissions(empty);
         merged._permissionsSource = "localFile";
-      } else if (!writeSecureStore(ref.service, ref.account, empty)) {
+      } else if (!writeSecureStore(ref.service, ref.account, empty).ok) {
         merged.permissions = normalizeGlobalPermissions({});
         merged._permissionsSource = "secureStore-broken";
       } else {

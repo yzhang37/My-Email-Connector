@@ -114,7 +114,7 @@ export function permissionsSet(configPath, { accountId, allow, confirm, deny }) 
     perms.allowedActions = uniqAppend(perms.allowedActions || [], parseList(allow));
     perms.confirmationRequired = uniqAppend(perms.confirmationRequired || [], parseList(confirm));
     perms.deniedActions = uniqAppend(perms.deniedActions || [], parseList(deny));
-    if (!writeSecureStore(ref.service, ref.account, perms)) {
+    if (!writeSecureStore(ref.service, ref.account, perms).ok) {
       throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
@@ -147,7 +147,7 @@ export function permissionsUnset(configPath, { accountId, allow, confirm, deny }
     if (allow) { const s = new Set(parseList(allow)); perms.allowedActions = (perms.allowedActions || []).filter((a) => !s.has(a)); }
     if (confirm) { const s = new Set(parseList(confirm)); perms.confirmationRequired = (perms.confirmationRequired || []).filter((a) => !s.has(a)); }
     if (deny) { const s = new Set(parseList(deny)); perms.deniedActions = (perms.deniedActions || []).filter((a) => !s.has(a)); }
-    if (!writeSecureStore(ref.service, ref.account, perms)) {
+    if (!writeSecureStore(ref.service, ref.account, perms).ok) {
       throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(perms), message: "Permissions updated in secure store." };
@@ -186,7 +186,7 @@ export function permissionsReset(configPath, { accountId }) {
     const ref = account.permissionsRef;
     const { error } = readOrInitKeychainPermissions(ref);
     if (error) throw error;
-    if (!writeSecureStore(ref.service, ref.account, defaults)) {
+    if (!writeSecureStore(ref.service, ref.account, defaults).ok) {
       throw new ConnectorError("Failed to write permissions to secure store.", { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions reset to default in secure store." };
@@ -211,7 +211,7 @@ export function permissionsRepair(configPath, { accountId }) {
 
   if (account.permissionsRef) {
     const ref = account.permissionsRef;
-    if (!writeSecureStore(ref.service, ref.account, defaults)) {
+    if (!writeSecureStore(ref.service, ref.account, defaults).ok) {
       throw new ConnectorError("Failed to repair permissions in secure store.", { code: "MIGRATION_FAILED" });
     }
     return { ok: true, accountId, source: "secureStore", permissions: normalizePermissions(defaults), message: "Permissions repaired in secure store." };
@@ -292,8 +292,7 @@ export function promoteToSecureStore(configPath) {
 
   // 1. Promote global permissions
   if (raw.policy?.permissions && !raw.policy.permissionsRef) {
-    const wrote = writeSecureStore(GLOBAL_SERVICE, "global", raw.policy.permissions);
-    if (!wrote) {
+    if (!writeSecureStore(GLOBAL_SERVICE, "global", raw.policy.permissions).ok) {
       return { ok: false, errorCode: "MIGRATION_FAILED", message: "Failed to write global permissions to secure store." };
     }
     const verify = readSecureStore(GLOBAL_SERVICE, "global");
@@ -310,8 +309,7 @@ export function promoteToSecureStore(configPath) {
     for (const acct of raw.accounts) {
       if (!acct.permissions || acct.permissionsRef) continue;
       const service = `email-connector.permissions.account.${acct.accountId}`;
-      const wrote = writeSecureStore(service, acct.address || acct.accountId, acct.permissions);
-      if (!wrote) {
+      if (!writeSecureStore(service, acct.address || acct.accountId, acct.permissions).ok) {
         return { ok: false, errorCode: "MIGRATION_FAILED", message: `Failed to write permissions for ${acct.accountId} to secure store.` };
       }
       const verify = readSecureStore(service, acct.address || acct.accountId);
