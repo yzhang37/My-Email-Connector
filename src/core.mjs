@@ -20,7 +20,6 @@ import {
   disableEmergencyStop as defaultDisableEmergencyStop,
 } from "./emergency-stop.mjs";
 import { confirmPendingAction, verifyPendingActionIntegrity } from "./pending-actions.mjs";
-import { COMPOSITE_STEPS } from "./action-registry.mjs";
 import { runCompositeSteps } from "./pipeline.mjs";
 import { publicPolicy, accountHealth } from "./connector-helpers.mjs";
 import { executeAction } from "./action-executor.mjs";
