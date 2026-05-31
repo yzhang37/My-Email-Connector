@@ -2,18 +2,62 @@ import { createConnector } from "./core.mjs";
 import { toSafeError } from "./errors.mjs";
 import { runGmailSetup } from "./gmail-setup.mjs";
 import { startMcpServer } from "./mcp-server.mjs";
+import { loadConfig } from "./config.mjs";
+import { buildCliDispatchMap, printHelp as printHelpText } from "./cli-dispatch.mjs";
+import { parseArgs, extractFlag } from "./cli-args.mjs";
+import {
+  permissionsShow,
+  permissionsEvaluate,
+  permissionsSet,
+  permissionsUnset,
+  permissionsReset,
+  permissionsRepair,
+  promoteToSecureStore,
+} from "./permissions-cli.mjs";
 
 export async function runCli(argv) {
   const [command, ...rest] = argv;
 
   if (!command || command === "help" || command === "--help" || command === "-h") {
-    printHelp();
+    process.stdout.write(printHelpText());
     return;
   }
 
   if (command === "gmail" && rest[0] === "setup") {
     const setupOptions = parseArgs(rest.slice(1));
     await runGmailSetup(setupOptions);
+    return;
+  }
+
+  // Permissions admin CLI — handle before parseArgs rejects positional args
+  if (command === "permissions") {
+    await handlePermissions(rest);
+    return;
+  }
+
+  // Emergency Stop — handle before parseArgs rejects positional args
+  if (command === "emergency-stop") {
+    const sub = rest[0];
+    const reasonIdx = rest.indexOf("--reason");
+    const reason = reasonIdx >= 0 ? rest[reasonIdx + 1] : undefined;
+    const configIdx = rest.indexOf("--config");
+    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
+    const conn = createConnector({ configPath });
+    if (sub === "enable") {
+      printJson(conn.enableEmergencyStop({ reason, enabledBy: "cli" }));
+    } else if (sub === "disable") {
+      printJson(conn.disableEmergencyStop());
+    } else {
+      printJson(conn.connectorStatus());
+    }
+    return;
+  }
+
+  if (command === "status") {
+    const configIdx = rest.indexOf("--config");
+    const configPath = configIdx >= 0 ? rest[configIdx + 1] : undefined;
+    const conn = createConnector({ configPath });
+    printJson(conn.connectorStatus());
     return;
   }
 
@@ -25,35 +69,24 @@ export async function runCli(argv) {
   }
 
   const connector = createConnector({ configPath: options.config });
+  const dispatch = buildCliDispatchMap();
 
   try {
-    if (command === "accounts") {
-      printJson(connector.listAccounts());
-      return;
-    }
-
-    if (command === "health") {
-      printJson(connector.health());
-      return;
-    }
-
-    if (command === "search") {
-      printJson(await connector.search({
-        account: options.account,
-        all: options.all === true,
-        query: options.query || "",
-        maxResults: options.maxResults ? Number(options.maxResults) : undefined,
-        purpose: options.purpose
-      }));
-      return;
-    }
-
-    if (command === "get") {
-      printJson(await connector.getMessage({
-        account: options.account,
-        id: options.id,
-        purpose: options.purpose
-      }));
+    const entry = dispatch[command];
+    if (entry) {
+      if (entry.sync) {
+        printJson(connector[entry.method]());
+      } else if (entry.build) {
+        const input = entry.build(options);
+        if (typeof input === "string") {
+          // confirmAndExecute takes a plain string arg
+          printJson(await connector[entry.method](input));
+        } else {
+          printJson(await connector[entry.method](input));
+        }
+      } else {
+        printJson(await connector[entry.method]());
+      }
       return;
     }
   } catch (error) {
@@ -65,51 +98,57 @@ export async function runCli(argv) {
   throw new Error(`Unknown command: ${command}`);
 }
 
-function parseArgs(argv) {
-  const parsed = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--all") {
-      parsed.all = true;
-      continue;
-    }
-    if (arg === "--open") {
-      parsed.open = true;
-      continue;
-    }
-    if (!arg.startsWith("--")) {
-      throw new Error(`Unexpected positional argument: ${arg}`);
-    }
-    const key = arg.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-    const value = argv[index + 1];
-    if (value == null || value.startsWith("--")) {
-      throw new Error(`Missing value for ${arg}`);
-    }
-    parsed[key] = value;
-    index += 1;
-  }
-  return parsed;
-}
-
 function printJson(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-function printHelp() {
-  process.stdout.write(`email-connector
+async function handlePermissions(argv) {
+  const sub = argv[0];
+  const configPath = extractFlag(argv, "--config");
+  const accountId = extractFlag(argv, "--accountId");
+  const address = extractFlag(argv, "--address");
+  const action = extractFlag(argv, "--action");
+  const allow = extractFlag(argv, "--allow");
+  const confirm = extractFlag(argv, "--confirm");
+  const deny = extractFlag(argv, "--deny");
+  const all = argv.includes("--all");
+  const global = argv.includes("--global");
 
-Usage:
-  email-connector mcp
-  email-connector accounts [--config path]
-  email-connector health [--config path]
-  email-connector search --account mailbox --query text --purpose text [--max-results n] [--config path]
-  email-connector search --all --query text --purpose text [--max-results n] [--config path]
-  email-connector get --account mailbox --id message-id --purpose text [--config path]
-  email-connector gmail setup [--alias alias] [--address you@gmail.com] [--oauth-client name|new] [--client-id id] [--client-secret yes|no] [--open] [--port n] [--config path]
+  const targetId = accountId || address;
 
-Defaults:
-  config path: EMAIL_CONNECTOR_CONFIG or ~/.email-connector/accounts.json
-  account selector: alias, email address, display name, or configured accountNames entry
-  live secret store: macOS Keychain refs in config
-`);
+  try {
+    switch (sub) {
+      case "show": {
+        const config = loadConfig(configPath);
+        printJson(permissionsShow(config, { accountId: targetId, global }));
+        break;
+      }
+      case "evaluate": {
+        const config = loadConfig(configPath);
+        printJson(permissionsEvaluate(config, { accountId: targetId, action, all }));
+        break;
+      }
+      case "set":
+        printJson(permissionsSet(configPath, { accountId: targetId, allow, confirm, deny }));
+        break;
+      case "unset":
+        printJson(permissionsUnset(configPath, { accountId: targetId, allow, confirm, deny }));
+        break;
+      case "reset":
+        printJson(permissionsReset(configPath, { accountId: targetId }));
+        break;
+      case "repair":
+        printJson(permissionsRepair(configPath, { accountId: targetId }));
+        break;
+      case "promote-to-secure-store":
+        printJson(promoteToSecureStore(configPath));
+        break;
+      default:
+        printJson({ error: `Unknown permissions subcommand: ${sub}. Use show, evaluate, set, unset, reset, repair, or promote-to-secure-store.` });
+    }
+  } catch (error) {
+    console.error(`email-connector: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
+

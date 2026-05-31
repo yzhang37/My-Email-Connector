@@ -15,15 +15,18 @@ flowchart LR
 ## Boundary
 
 Agents call the MCP server or CLI with mailbox selectors, queries, message ids,
-and purposes. A mailbox selector may be the configured email address, display
-name, `accountNames` entry, or internal alias. Agents do not receive OAuth
-refresh tokens or client secrets.
+and purposes. A mailbox selector is a string listed in
+`accountSelectorRules`, or a sentence containing one configured account rule.
+`address`, `displayName`, `accountId`, and any stray legacy `alias` field are
+not implicit selector rules. Agents do not receive OAuth refresh tokens or
+client secrets.
 
 The local human/operator owns:
 
 - OAuth app registration;
-- refresh-token onboarding;
-- macOS Keychain writes;
+- OAuth client and refresh-token onboarding, either through the Gmail setup
+  wizard or manual provider-specific setup;
+- macOS Keychain references and writes;
 - account config policy.
 
 ## Read Path
@@ -40,4 +43,17 @@ The local human/operator owns:
 
 ## Write Path
 
-There is no mailbox write path in this version.
+1. Load config.
+2. Reject raw provider request actions and raw secret-like keys.
+3. Enforce policy: explicit mailbox selector, purpose, account permissions,
+   provider configured-scope preflight, dry-run, and confirmation gates.
+4. Resolve the mailbox selector to one enabled account.
+5. Bind confirmation-required actions to a safe pending-action record and keep
+   raw execution payloads private to process memory.
+6. Resolve provider secrets internally.
+7. Refresh access token.
+8. Execute only named provider adapter methods such as label/folder changes,
+   message organization, draft lifecycle, send, reply, reply-all, forward,
+   trash, and permanent delete.
+9. Record audit outcome with account, purpose, action, target ids, dry-run or
+   confirmation status, and safe error details.

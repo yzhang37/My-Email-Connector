@@ -1,24 +1,31 @@
 # Email Connector
 
-Local read-only multi-mailbox bridge for Codex, PI, and MCP clients.
+Local policy-gated multi-mailbox bridge for Codex, PI, and MCP clients.
 
 It exists for the annoying real-world case where one Gmail Connector or Outlook
 Connector account is not enough. You configure many local mailboxes, keep OAuth
-secrets out of the agent context, and give agents narrow read-only tools:
+secrets out of the agent context, and give agents narrow read and organization
+tools:
 
 - `email_accounts_list`
 - `email_health_check`
 - `email_search`
 - `email_get_message`
+- policy-gated label/folder, organization, draft, and audit tools
 
-No send, delete, archive, label, or mark-read operations are implemented.
+Send, reply, forward, trash, and delete are connector actions that belong behind
+the same permission, confirmation, audit, and provider-scope gates as other
+writes. Raw provider API requests are not a connector action and are not
+implemented.
 
 ## Design Goals
 
 - Explicit account selection without leaking implementation details. Agents can
-  pass `account: "you@example.com"`, a display name, a configured
-  `accountNames` entry, or the internal alias instead of relying on an active
-  connector account.
+  pass a string listed in `accountSelectorRules`, or a sentence containing one
+  configured account rule, instead of relying on an active connector account.
+  Account selector matching is closed-world: configured selector rules are
+  explicit rules, not fuzzy search hints. The tokenizer and swappable
+  sequence-matcher design is documented in `中文规则.md`.
 - Fail-closed cross-account search. `all=true` works only when local policy
   enables it.
 - Secrets stay out of prompts. Config contains secret references, not token
@@ -36,7 +43,7 @@ Run the offline demo:
 node ./bin/email-connector.mjs accounts --config ./config/demo.accounts.json
 node ./bin/email-connector.mjs search \
   --config ./config/demo.accounts.json \
-  --account demo@example.com \
+  --account demo \
   --query contract \
   --purpose "Find the latest project-related mail."
 ```
@@ -45,6 +52,12 @@ Run validation:
 
 ```bash
 npm run validate
+```
+
+Run only the pre-set account-matching/tokenizer samples:
+
+```bash
+npm run test:samples
 ```
 
 ## Codex MCP Setup
@@ -72,14 +85,18 @@ cp /Users/l/Source/email-connector/config/accounts.example.json ~/.email-connect
 chmod 600 ~/.email-connector/accounts.json
 ```
 
-Then edit account aliases, addresses, display names, optional `accountNames`,
+Then edit account IDs, addresses, display names, optional `accountSelectorRules`,
 OAuth client IDs, tenant IDs, and secret references. Do not paste token values
 into the config.
 
-The internal `alias` must be a safe identifier because the connector uses it in
-local config and secret reference names. Users and agents do not need to know
-it: `email_search` and `email_get_message` accept the configured email address,
-display name, or an `accountNames` value.
+The `accountId` must be a safe stable identifier because the connector uses it
+in local config, outputs, audit records, and secret reference names. It is not
+an account selector rule. `address` and `displayName` are also not selector
+rules. `email_search` and `email_get_message` accept only strings listed in
+`accountSelectorRules`, or sentences containing one configured account rule.
+Legacy `alias` is no longer a supported config identity or selector field. Use
+`accountId` for the stable machine identifier and `accountSelectorRules` for
+selector text.
 
 ### macOS Keychain Secret Refs
 
@@ -126,7 +143,7 @@ Gmail search uses Gmail's native query language. Example:
 
 ```bash
 node ./bin/email-connector.mjs search \
-  --account you@example.com \
+  --account gmail_personal_1 \
   --query "from:alex newer_than:30d" \
   --purpose "Find recent project direction from Alex."
 ```
@@ -141,7 +158,7 @@ If OAuth terminology is in the way, use the setup wizard:
 
 The wizard asks for:
 
-- a local alias, such as `gmail_personal_1`;
+- a local account ID, such as `gmail_personal_1`;
 - the Gmail address;
 - which saved Google OAuth client profile to use, or whether to create a new
   one;
@@ -164,7 +181,7 @@ Non-interactive examples:
 # Reuse the saved profile named main.
 /Users/l/Source/email-connector/bin/email-connector.mjs gmail setup --open \
   --oauth-client main \
-  --alias gmail_personal_2 \
+  --account-id gmail_personal_2 \
   --address you@example.com
 
 # Add or replace a saved profile named main, then authorize an account.
@@ -172,7 +189,7 @@ Non-interactive examples:
   --oauth-client main \
   --client-id google-oauth-client-id.apps.googleusercontent.com \
   --client-secret yes \
-  --alias gmail_personal_2 \
+  --account-id gmail_personal_2 \
   --address you@example.com
 ```
 
@@ -211,27 +228,71 @@ query lists recent messages.
 
 ## CLI
 
+Run `email-connector --help` for the complete local syntax. Current command
+groups:
+
 ```bash
-email-connector accounts
-email-connector health
-email-connector search --account you@example.com --query "invoice" --purpose "Find invoice email."
-email-connector get --account you@example.com --id MESSAGE_ID --purpose "Read selected invoice."
 email-connector mcp
+email-connector accounts [--config path]
+email-connector health [--config path]
+email-connector status [--config path]
+email-connector search --account mailbox-selector --query "invoice" --purpose "Find invoice email."
+email-connector search --all --query "invoice" --purpose "Find invoice email."
+email-connector get --account mailbox-selector --id MESSAGE_ID --purpose "Read selected invoice."
+email-connector gmail setup [--account-id id] [--address you@gmail.com] ...
+
+email-connector labels --account mailbox-selector --purpose text
+email-connector label-create --account mailbox-selector --name label-name --purpose text
+email-connector move --account mailbox-selector --message-id id --label-id id --purpose text
+email-connector remove-inbox --account mailbox-selector --message-id id --purpose text
+
+email-connector mark-read --account mailbox-selector --message-id id --purpose text
+email-connector mark-unread --account mailbox-selector --message-id id --purpose text
+email-connector star --account mailbox-selector --message-id id --purpose text
+email-connector unstar --account mailbox-selector --message-id id --purpose text
+email-connector archive --account mailbox-selector --message-id id --purpose text
+email-connector move-to-review --account mailbox-selector --message-id id --purpose text
+email-connector move-to-deletion --account mailbox-selector --message-id id --purpose text
+
+email-connector draft-create --account mailbox-selector --to emails --subject text --body text --purpose text
+email-connector draft-list --account mailbox-selector --purpose text
+email-connector draft-get --account mailbox-selector --id draft-id --purpose text
+email-connector draft-replace --account mailbox-selector --id draft-id --purpose text
+email-connector draft-delete --account mailbox-selector --id draft-id --confirm --purpose text
+
+email-connector send --account mailbox-selector --to emails --subject text --body text --purpose text
+email-connector reply --account mailbox-selector --message-id id --to emails --body text --purpose text
+email-connector reply-all --account mailbox-selector --message-id id --body text --purpose text
+email-connector forward --account mailbox-selector --message-id id --to emails --body text --purpose text
+email-connector trash --account mailbox-selector --message-ids ids --purpose text
+email-connector delete-permanent --account mailbox-selector --message-ids ids --purpose text
+
+email-connector audit
+email-connector confirm --id pendingActionId
+email-connector emergency-stop enable --reason text
+email-connector emergency-stop disable
 ```
+
+Write commands are policy-gated by account permissions, provider scope
+preflight, audit, dry-run or confirmation behavior where configured, and
+provider capability checks. Confirmation-required operations return a
+`pendingActionId`; execute them with `email-connector confirm --id`.
 
 ## Security Notes
 
 This is a local bridge, not a hardened isolation boundary. It makes the safe path
-easy: agents get read-only mailbox data and never receive OAuth secrets. It does
-not stop a fully privileged local process from reading your config, changing the
-code, or calling Keychain directly.
+easy: agents get policy-gated mailbox tools and never receive OAuth secrets. It
+does not stop a fully privileged local process from reading your config,
+changing the code, or calling Keychain directly.
 
 Recommended agent posture:
 
 - Codex: use the MCP tools or CLI commands.
-- PI: give it fixed read-only tool access; do not grant bash, Keychain, network
-  install, or dynamic tool-discovery powers for mailbox lookup.
-- Humans: perform OAuth onboarding and Keychain writes manually.
+- PI: give it fixed policy-filtered tool access; do not grant bash, Keychain,
+  network install, or dynamic tool-discovery powers for mailbox lookup.
+- Humans: perform OAuth app registration and account policy decisions; the
+  Gmail setup wizard can perform the local loopback authorization, refresh-token
+  Keychain write, and account config update.
 
 ## References
 

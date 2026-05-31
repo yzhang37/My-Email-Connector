@@ -4,8 +4,8 @@ This file is the canonical agent instruction file for this project. It defines
 operating rules, safety policies, repeatable procedures, validation discipline,
 and documentation discipline. Do not use it as a product roadmap.
 
-This repository owns a local, read-only, multi-mailbox bridge for Codex, PI, and
-MCP clients. Keep the tool boring, explicit, and safe.
+This repository owns a local, policy-gated, multi-mailbox bridge for Codex, PI,
+and MCP clients. Keep the tool boring, explicit, and safe.
 
 ## Critical Stop Gates
 
@@ -30,28 +30,32 @@ MCP clients. Keep the tool boring, explicit, and safe.
 ## Project Purpose
 
 - Project name: `email-connector`.
-- Short purpose: local, read-only, multi-mailbox bridge for Codex, PI, and MCP
-  clients.
-- Primary user-facing outcome: allow authorized local clients to search and
-  inspect mailbox metadata, snippets, and explicitly requested message bodies
-  without exposing OAuth secrets or mutating mailboxes.
+- Short purpose: local, policy-gated, multi-mailbox bridge for Codex, PI, and
+  MCP clients.
+- Primary user-facing outcome: allow authorized local clients to search,
+  inspect, and perform explicitly approved connector mailbox actions without
+  exposing OAuth secrets, raw provider APIs, or unmanaged mailbox mutation.
 
 ## Core Constraints
 
-- Hard constraints: preserve read-only behavior and explicit mailbox-read
-  purpose requirements.
+- Hard constraints: preserve explicit account selection, explicit purpose
+  requirements, fail-closed policy gates, and no raw provider API escape hatch.
 - Filesystem, platform, compatibility, security, or data-safety rules: tracked
   repository files must stay generic and non-secret; runtime secrets may be
   referenced only through `*Ref` objects, with macOS Keychain as the default
   supported secret store.
-- Things this project intentionally does not own: sending, replying, archiving,
-  deleting, labeling, marking read, downloading attachments, or otherwise
-  mutating mailbox state without a separate design review.
+- Things this project intentionally does not own: raw provider API passthrough,
+  unmanaged mailbox mutation, or new connector actions outside the accepted
+  product plan and policy gates.
 
 ## Safety Contract
 
-- Do not add send, reply, archive, delete, label, mark-read, attachment-download,
-  or mailbox mutation features without a separate design review.
+- Do not add or expose mailbox mutation features unless the action is accepted
+  in `PLAN.md` and implemented through explicit account selection, purpose,
+  per-account permissions, allowlist, dry-run/confirmation where appropriate,
+  audit, provider scope checks, and provider capability checks.
+- Do not add raw provider API request tools, arbitrary endpoint construction, or
+  generic Gmail/Graph passthrough methods.
 - Do not store OAuth refresh tokens, access tokens, client secrets, passwords, or
   API keys in tracked files, config files, logs, tests, fixtures, or examples.
 - Runtime config may reference secrets only through `*Ref` objects. macOS
@@ -94,8 +98,9 @@ of them as project commands.
   live-provider reads, commands that may print environments or raw provider
   responses, and any operation that could expose secrets.
 - Destructive actions that require explicit user approval: deleting or
-  overwriting user data, changing tracked secrets policy, or adding any mailbox
-  mutation capability.
+  overwriting user data, changing tracked secrets policy, adding new mailbox
+  mutation capability outside the accepted product plan, or bypassing connector
+  policy gates.
 - Test environment shutdown or cleanup rules: before using a validation result
   as evidence, identify whether the harness imposed timeouts, retries, process
   kills, cleanup, mocks, generated inputs, or working-directory changes.
@@ -380,6 +385,11 @@ behavior, or external-owned facts needed for the claim remain unvalidated.
   without changing the underlying task workflow.
 
 ## Documentation Discipline
+
+### Line Wrapping Discipline
+
+- 新增内容默认写成自然长行，不做 manual line wrapping；除非用户明确要求、目标格式或工具强制要求，或者内容本身是表格、代码块、命令输出、逐行样例等必须保留换行的格式。
+- 已有内容的 manual line wrapping 样式保持不变；原来就是 manual line wrapping 的内容继续保留，原来没有 manual line wrapping 的内容不要改成有 manual line wrapping 的风格。
 
 Use this split:
 
