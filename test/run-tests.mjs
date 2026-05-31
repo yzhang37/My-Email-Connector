@@ -930,21 +930,40 @@ test("forbidden actions list includes only raw.request", () => {
 });
 
 test("message.send is governed by permissions, not hard-blocked", async () => {
-  // send in allowedActions → ALLOW (permission model, not hard-forbidden)
+  // send is NOT in FORBIDDEN_ACTIONS — it's governed by permissions
+  assert.ok(!FORBIDDEN_ACTIONS.includes("message.send"));
+
+  // send in allowedActions → permission gate passes, then NOT_IMPLEMENTED
   const config = normalizeConfig({
     version: 1,
     accounts: [{
       accountId: "send_ok", provider: "mock", address: "send_ok@e.com",
       accountSelectorRules: ["send_ok"], mockFile: "fixtures/mock-mailbox.json",
-      permissions: { inheritGlobal: true, allowedActions: ["message.send", "message.search"], confirmationRequired: [], deniedActions: [] },
+      permissions: { inheritGlobal: true, allowedActions: ["message.send"], confirmationRequired: [], deniedActions: [] },
     }],
   });
   const connector = createConnector({ config });
-  // search should pass (send being allowed doesn't block other actions)
-  const r = await connector.search({ account: "send_ok", query: "x", purpose: "send permission model test scenario" });
-  assert.ok(r.count >= 0);
-  // send is NOT in FORBIDDEN_ACTIONS — it's governed by permissions
-  assert.ok(!FORBIDDEN_ACTIONS.includes("message.send"));
+  await assert.rejects(
+    () => connector.sendMessage({ account: "send_ok", to: ["x@y.com"], subject: "s", body: "b", purpose: "send permission gate end to end test" }),
+    (e) => e.code === "NOT_IMPLEMENTED",
+    "should pass permission gate and hit NOT_IMPLEMENTED",
+  );
+
+  // send NOT in allowedActions → PERMISSION_DENIED before NOT_IMPLEMENTED
+  const config2 = normalizeConfig({
+    version: 1,
+    accounts: [{
+      accountId: "send_no", provider: "mock", address: "send_no@e.com",
+      accountSelectorRules: ["send_no"], mockFile: "fixtures/mock-mailbox.json",
+      permissions: { inheritGlobal: true, allowedActions: ["message.search"], confirmationRequired: [], deniedActions: [] },
+    }],
+  });
+  const connector2 = createConnector({ config: config2 });
+  await assert.rejects(
+    () => connector2.sendMessage({ account: "send_no", to: ["x@y.com"], subject: "s", body: "b", purpose: "send permission deny end to end test" }),
+    (e) => e.code === "PERMISSION_DENIED",
+    "should be denied by permissions before reaching NOT_IMPLEMENTED",
+  );
 });
 
 test("raw.request is permanently forbidden regardless of permissions", () => {
