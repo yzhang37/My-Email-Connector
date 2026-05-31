@@ -566,3 +566,93 @@ Result:
   core/MCP/CLI/provider execution surface exists.
 - Tests still lack direct coverage for send/trash/deletePermanent confirmation
   and multi-target confirmation binding.
+
+## 2026-05-30 - Bulk Confirmation Binding Recheck After e85df2c
+
+Context:
+
+- User asked whether to believe the claim that commit `e85df2c` fixed the
+  multi-message trash/deletePermanent confirmation binding issue.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and latest git log.
+- Inspected latest HEAD `5c6e2c4`, especially `src/core.mjs`,
+  `src/actions.mjs`, `src/mcp-server.mjs`, provider code, and
+  `test/run-tests.mjs`.
+- Ran syntax checks for `src/core.mjs`, `src/mcp-server.mjs`, and
+  `src/providers/microsoft-graph.mjs`.
+- Ran mock/in-memory probes for multi-target `message.trash` and
+  `message.deletePermanent` confirmation binding.
+
+Observation path and harness side effects:
+
+- No live Gmail/Microsoft Graph/OAuth calls were made.
+- Mock probes used a hand-built in-memory config and did not call
+  `normalizeConfig`, so they avoided global permissions secure-store
+  initialization.
+- Emergency Stop read gate may read macOS Keychain, but no write was performed.
+
+Result:
+
+- The specific multi-target binding issue is fixed at current HEAD:
+  `trashMessage` and `deletePermanently` call `w.run(ids, ...)` once with the
+  full id list; `executeAction` uses `targetIds`; the pending plan, confirm
+  result, and audit record all contain the full list.
+- Manual mock probe for trash showed plan/result/audit all using
+  `["mock-001", "mock-002", "mock-003"]`.
+- Manual mock probe for permanent delete showed plan/result/audit all using
+  `["mock-001", "mock-002"]`.
+- Tests now include direct coverage for send confirmation, bulk trash binding,
+  and deletePermanent binding.
+
+## 2026-05-30 - Current Feature Gap And Documentation Drift Review
+
+Context:
+
+- User asked what functionality is still missing and which documentation has not
+  been updated after the latest high-risk action commits.
+
+Actions:
+
+- Re-read `AGENTS.md`, `PLAN.md`, recent `EXPERIMENTS.md`, and latest git log.
+- Inspected current `src/core.mjs`, `src/actions.mjs`, `src/policy.mjs`,
+  `src/scope-check.mjs`, `src/pending-actions.mjs`, `src/mcp-server.mjs`,
+  `src/cli.mjs`, provider adapters, tests, `README.md`,
+  `Per-Account Permissions Plan.md`, `DONE.md`, and
+  `config/accounts.example.json`.
+- Ran MCP `tools/list` without connector config.
+- Accidentally started `test/run-tests.mjs` while trying to derive the current
+  test count; allowed it to finish to avoid leaving a running process.
+
+Observation path and harness side effects:
+
+- No live Gmail/Microsoft Graph/OAuth mailbox calls were made.
+- MCP `tools/list` did not instantiate connector config and did not access
+  Keychain.
+- The accidental test run used the repository test harness and may have touched
+  the real macOS Keychain entries used by global permissions and Emergency Stop,
+  because the harness is not isolated from the platform secure store.
+- The accidental test run exited non-zero with four Emergency Stop failures.
+- A follow-up read-only Emergency Stop status check reported
+  `enabled=false`, `source=keychain`, `status=first-run`.
+
+Result:
+
+- `email_send`, `email_trash`, `email_delete_permanent`, `email_reply`, and
+  `email_forward` are present in MCP/core/provider surfaces. `replyAll` remains
+  action-id-only and has no MCP/core/provider/CLI implementation.
+- CLI does not expose `reply` or `forward`; CLI `send`, `trash`, and
+  `delete-permanent` do not pass `--confirm` into core and have no documented
+  pending-action confirm command.
+- Current docs are stale in multiple places: `PLAN.md` still says high-risk
+  mail actions have implementation drift, still mentions a stale defensive block
+  list, still says `listAccounts`/`health`/`connectorStatus` are not audited,
+  and still lists old test counts. `Per-Account Permissions Plan.md` still says
+  Phase 8 is not closed and repeats stale block-list drift. `DONE.md` contains
+  historical statements that now conflict with current behavior if read as
+  current status.
+- Emergency Stop write failures are a live concern: current tests expected
+  `enableEmergencyStop()` to persist enabled state, but status remained disabled
+  in this observation path, consistent with `writeState()` ignoring Keychain
+  write failure.
