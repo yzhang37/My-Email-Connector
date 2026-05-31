@@ -3,6 +3,10 @@ import crypto from "node:crypto";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Pending Actions — confirmation flow for high-risk operations
+//
+// Supports two modes:
+//   1. Module-level global store (backwards compat, default)
+//   2. Per-connector isolated store via createPendingStore()
 // ═══════════════════════════════════════════════════════════════════════════
 
 /** @type {Map<string, PendingAction>} */
@@ -17,11 +21,9 @@ const EXECUTION_PAYLOAD_HASH_FIELDS = Object.freeze([
   ["body", "_bodyHash"],
 ]);
 
-// Proactive cleanup timer: runs every 60s to purge expired payloads.
-// In test mode (EMAIL_CONNECTOR_TEST) we skip the interval so tests
-// control expiry explicitly through the cleanExpired() call in confirm/confirm.
+// Proactive cleanup timer for global store only.
 if (!process.env.EMAIL_CONNECTOR_TEST) {
-  const cleanupTimer = setInterval(cleanExpired, 60_000);
+  const cleanupTimer = setInterval(() => cleanExpiredIn(pending), 60_000);
   cleanupTimer.unref?.();
 }
 
@@ -38,22 +40,31 @@ if (!process.env.EMAIL_CONNECTOR_TEST) {
  */
 
 /**
- * Create a pending action record. Returns the pendingActionId.
+ * Create an isolated pending action store.
  */
-export function createPendingAction({ accountId, action, targetIds = [], purpose, boundContent = {}, executionPayload = {} }) {
-  // Clean up expired pending actions
-  cleanExpired();
+export function createPendingStore() {
+  const store = new Map();
+  return Object.freeze({
+    create: (args) => createPendingActionImpl(store, args),
+    confirm: (pendingActionId) => confirmPendingActionImpl(store, pendingActionId),
+    cleanExpired: () => cleanExpiredIn(store),
+    list: () => [...store.values()],
+  });
+}
+
+// ── Shared implementation functions ────────────────────────────────────────
+
+function createPendingActionImpl(store, { accountId, action, targetIds = [], purpose, boundContent = {}, executionPayload = {} }) {
+  cleanExpiredIn(store);
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + DEFAULT_TTL_MS);
   const id = generateId({ accountId, action, targetIds, createdAt: now.toISOString() });
 
-  // Hash the bound content for tamper detection (safe metadata only, no raw secrets)
   const contentHash = createHash("sha256")
     .update(JSON.stringify({ accountId, action, targetIds, ...boundContent }))
     .digest("hex");
 
-  // Per-field hashes from execution payload (integrity binding, not encryption)
   const sealed = { ...boundContent, _contentHash: contentHash };
   for (const [field, hashField] of EXECUTION_PAYLOAD_HASH_FIELDS) {
     if (executionPayload[field] != null) {
@@ -77,9 +88,8 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
     purpose: purpose || "",
   });
 
-  pending.set(id, entry);
+  store.set(id, entry);
 
-  // Build plan with safe hashes (no raw recipients, subject, or body)
   const planHashes = {};
   if (sealed._toHash) planHashes.toHash = sealed._toHash;
   if (sealed._ccHash) planHashes.ccHash = sealed._ccHash;
@@ -99,31 +109,26 @@ export function createPendingAction({ accountId, action, targetIds = [], purpose
   };
 }
 
-/**
- * Attempt to confirm and consume a pending action.
- * Returns the entry if valid, or an error object.
- */
-export function confirmPendingAction(pendingActionId) {
-  cleanExpired();
+function confirmPendingActionImpl(store, pendingActionId) {
+  cleanExpiredIn(store);
 
-  const entry = pending.get(pendingActionId);
-
+  const entry = store.get(pendingActionId);
   if (!entry) {
-    return {
-      ok: false,
-      errorCode: "PENDING_ACTION_NOT_FOUND",
-      message: "Pending action not found or already consumed.",
-    };
+    return { ok: false, errorCode: "PENDING_ACTION_NOT_FOUND", message: "Pending action not found or already consumed." };
   }
 
-  // Single-use: remove immediately
-  pending.delete(pendingActionId);
+  store.delete(pendingActionId);
+  return { ok: true, entry, message: "Pending action confirmed." };
+}
 
-  return {
-    ok: true,
-    entry,
-    message: "Pending action confirmed.",
-  };
+// ── Module-level exported API (backwards compat) ───────────────────────────
+
+export function createPendingAction(args) {
+  return createPendingActionImpl(pending, args);
+}
+
+export function confirmPendingAction(pendingActionId) {
+  return confirmPendingActionImpl(pending, pendingActionId);
 }
 
 export function verifyPendingActionIntegrity(entry) {
@@ -135,11 +140,7 @@ export function verifyPendingActionIntegrity(entry) {
     .digest("hex");
 
   if (!boundContent._contentHash || expectedHash !== boundContent._contentHash) {
-    return {
-      ok: false,
-      errorCode: "PENDING_ACTION_TAMPERED",
-      message: "Bound content hash mismatch. The pending action may have been tampered with.",
-    };
+    return { ok: false, errorCode: "PENDING_ACTION_TAMPERED", message: "Bound content hash mismatch. The pending action may have been tampered with." };
   }
 
   const payload = entry.executionPayload || {};
@@ -148,11 +149,7 @@ export function verifyPendingActionIntegrity(entry) {
     const expectedPayloadHash = boundContent[hashField];
     if (!hasPayloadValue && !expectedPayloadHash) continue;
     if (!hasPayloadValue || !expectedPayloadHash || hashExecutionPayloadField(field, payload[field]) !== expectedPayloadHash) {
-      return {
-        ok: false,
-        errorCode: "PENDING_ACTION_TAMPERED",
-        message: "Execution payload hash mismatch. The pending action may have been tampered with.",
-      };
+      return { ok: false, errorCode: "PENDING_ACTION_TAMPERED", message: "Execution payload hash mismatch. The pending action may have been tampered with." };
     }
   }
 
@@ -160,6 +157,15 @@ export function verifyPendingActionIntegrity(entry) {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+
+function cleanExpiredIn(store) {
+  const now = new Date();
+  for (const [id, entry] of store) {
+    if (new Date(entry.expiresAt) <= now) {
+      store.delete(id);
+    }
+  }
+}
 
 function hashExecutionPayloadField(field, value) {
   return createHash("sha256").update(canonicalExecutionPayloadValue(field, value)).digest("hex");
@@ -173,19 +179,7 @@ function canonicalExecutionPayloadValue(field, value) {
 }
 
 function generateId({ accountId, action, targetIds, createdAt }) {
-  // 128 bits of random + full SHA-256 → 64 hex + 32 hex = 96 hex chars (384 bits).
-  // The old 8-char / 32-bit bearer token is retired; this is not brute-forceable
-  // within the 5-minute TTL.
   const nonce = crypto.randomBytes(32).toString("hex");
   const raw = `${accountId}\0${action}\0${targetIds.join(",")}\0${createdAt}\0${nonce}`;
   return createHash("sha256").update(raw).digest("hex");
-}
-
-function cleanExpired() {
-  const now = new Date();
-  for (const [id, entry] of pending) {
-    if (new Date(entry.expiresAt) <= now) {
-      pending.delete(id);
-    }
-  }
 }
