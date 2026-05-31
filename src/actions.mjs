@@ -29,7 +29,21 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
       const targetIds = normalizeIds(idsOrNull);
 
       // Emergency stop gate
-      assertNotEmergencyStopped(action);
+      try {
+        assertNotEmergencyStopped(action);
+      } catch (e) {
+        auditor.record({
+          action,
+          account: accountAddress,
+          purpose,
+          targetIds,
+          dryRun: false,
+          confirmed: false,
+          outcome: "error",
+          error: { code: "CONNECTOR_EMERGENCY_STOP", message: e.message },
+        });
+        throw e;
+      }
 
       // Policy gate
       try {
@@ -142,7 +156,21 @@ export function actionWrapper({ action, accountAddress, accountId, purpose, poli
       const targetIds = normalizeIds(idsOrNull);
 
       // Emergency stop gate
-      assertNotEmergencyStopped(action);
+      try {
+        assertNotEmergencyStopped(action);
+      } catch (e) {
+        auditor.record({
+          action,
+          account: accountAddress,
+          purpose,
+          targetIds,
+          dryRun: false,
+          confirmed: false,
+          outcome: "error",
+          error: { code: "CONNECTOR_EMERGENCY_STOP", message: e.message },
+        });
+        throw e;
+      }
 
       // Permission gate
       try {

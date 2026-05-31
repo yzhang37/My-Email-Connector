@@ -46,8 +46,22 @@ export function createConnector(options = {}) {
     return providerCache.get(key);
   }
 
-  function guard(methodName) {
-    emergencyStop.assertNotEmergencyStopped(methodName);
+  function guard(methodName, auditMeta = {}) {
+    try {
+      emergencyStop.assertNotEmergencyStopped(methodName);
+    } catch (e) {
+      sharedAuditor().record({
+        action: methodName,
+        account: auditMeta.account || "-",
+        purpose: auditMeta.purpose || "",
+        targetIds: auditMeta.targetIds || [],
+        dryRun: false,
+        confirmed: false,
+        outcome: "error",
+        error: { code: "CONNECTOR_EMERGENCY_STOP", message: e.message },
+      });
+      throw e;
+    }
   }
 
   function buildWarnings(account) {
@@ -345,6 +359,7 @@ export function createConnector(options = {}) {
     // ── Labels / Folders ────────────────────────────────────────────────
 
     async listLabels(input) {
+      guard("email_labels_list");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.LABELS_LIST, account, purpose: input.purpose });
@@ -352,6 +367,7 @@ export function createConnector(options = {}) {
     },
 
     async createLabel(input) {
+      guard("email_label_create");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.LABEL_CREATE, account, purpose: input.purpose, pendingParams: { name: input.name } });
@@ -359,6 +375,7 @@ export function createConnector(options = {}) {
     },
 
     async moveMessage(input) {
+      guard("email_message_move");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_MOVE, account, purpose: input.purpose, pendingParams: { labelId: input.labelId } });
@@ -368,6 +385,7 @@ export function createConnector(options = {}) {
     },
 
     async removeFromInbox(input) {
+      guard("email_message_remove_inbox");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_REMOVE_INBOX, account, purpose: input.purpose });
@@ -379,6 +397,7 @@ export function createConnector(options = {}) {
     // ── Message organization ────────────────────────────────────────────
 
     async markRead(input) {
+      guard("email_message_mark_read");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_MARK_READ, account, purpose: input.purpose });
@@ -386,6 +405,7 @@ export function createConnector(options = {}) {
     },
 
     async markUnread(input) {
+      guard("email_message_mark_unread");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_MARK_UNREAD, account, purpose: input.purpose });
@@ -393,6 +413,7 @@ export function createConnector(options = {}) {
     },
 
     async star(input) {
+      guard("email_message_star");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_STAR, account, purpose: input.purpose });
@@ -400,6 +421,7 @@ export function createConnector(options = {}) {
     },
 
     async unstar(input) {
+      guard("email_message_unstar");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_UNSTAR, account, purpose: input.purpose });
@@ -407,6 +429,7 @@ export function createConnector(options = {}) {
     },
 
     async archive(input) {
+      guard("email_message_archive");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_ARCHIVE, account, purpose: input.purpose });
@@ -414,6 +437,7 @@ export function createConnector(options = {}) {
     },
 
     async moveToReview(input) {
+      guard("email_message_move_to_review");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const reviewLabel = config.policy.reviewLabel || "Review";
@@ -428,6 +452,7 @@ export function createConnector(options = {}) {
     },
 
     async moveToDeletionCandidate(input) {
+      guard("email_message_move_to_deletion");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const deletionLabel = config.policy.deletionCandidateLabel || "Deletion Candidate";
@@ -443,6 +468,7 @@ export function createConnector(options = {}) {
     // ── Drafts ──────────────────────────────────────────────────────────
 
     async createDraft(input) {
+      guard("email_draft_create");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.DRAFT_CREATE, account, purpose: input.purpose, pendingParams: { to: input.to, subject: input.subject, body: input.body } });
@@ -452,6 +478,7 @@ export function createConnector(options = {}) {
     },
 
     async listDrafts(input) {
+      guard("email_draft_list");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.DRAFT_LIST, account, purpose: input.purpose });
@@ -461,6 +488,7 @@ export function createConnector(options = {}) {
     },
 
     async getDraft(input) {
+      guard("email_draft_get");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.DRAFT_GET, account, purpose: input.purpose });
@@ -468,6 +496,7 @@ export function createConnector(options = {}) {
     },
 
     async replaceDraft(input) {
+      guard("email_draft_replace");
       requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.DRAFT_REPLACE, account, purpose: input.purpose, pendingParams: { id: input.id, to: input.to, subject: input.subject, body: input.body } });
@@ -477,6 +506,7 @@ export function createConnector(options = {}) {
     },
 
     async deleteDraft(input) {
+      guard("email_draft_delete");
       requirePurpose(input.purpose, config.policy);
       if (!input.confirm) {
         throw new ConnectorError("Draft deletion requires confirmation. Pass confirm=true.", {
@@ -497,8 +527,8 @@ export function createConnector(options = {}) {
     // ── Send / trash ──────────────────────────────────────────────────
 
     async sendMessage(input) {
-      requirePurpose(input.purpose, config.policy);
       guard("email_send");
+      requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_SEND, account, purpose: input.purpose, pendingParams: { to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, body: input.body } });
       if (!provider.sendMessage) throw new ConnectorError("Send not supported by this provider.", { code: "NOT_IMPLEMENTED" });
@@ -508,8 +538,8 @@ export function createConnector(options = {}) {
     },
 
     async trashMessage(input) {
-      requirePurpose(input.purpose, config.policy);
       guard("email_trash");
+      requirePurpose(input.purpose, config.policy);
       const ids = input.messageIds || [];
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_TRASH, account, purpose: input.purpose });
@@ -524,8 +554,8 @@ export function createConnector(options = {}) {
     },
 
     async deletePermanently(input) {
-      requirePurpose(input.purpose, config.policy);
       guard("email_delete_permanent");
+      requirePurpose(input.purpose, config.policy);
       const ids = input.messageIds || [];
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_DELETE_PERMANENT, account, purpose: input.purpose });
@@ -540,8 +570,8 @@ export function createConnector(options = {}) {
     },
 
     async replyMessage(input) {
-      requirePurpose(input.purpose, config.policy);
       guard("email_reply");
+      requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_REPLY, account, purpose: input.purpose, pendingParams: { threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
       if (!provider.replyMessage) throw new ConnectorError("Reply not supported by this provider.", { code: "NOT_IMPLEMENTED" });
@@ -551,8 +581,8 @@ export function createConnector(options = {}) {
     },
 
     async replyAllMessage(input) {
-      requirePurpose(input.purpose, config.policy);
       guard("email_reply_all");
+      requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_REPLY_ALL, account, purpose: input.purpose, pendingParams: { threadId: input.threadId, messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
       if (!provider.replyAllMessage && !provider.replyMessage) throw new ConnectorError("Reply-all not supported by this provider.", { code: "NOT_IMPLEMENTED" });
@@ -563,8 +593,8 @@ export function createConnector(options = {}) {
     },
 
     async forwardMessage(input) {
-      requirePurpose(input.purpose, config.policy);
       guard("email_forward");
+      requirePurpose(input.purpose, config.policy);
       const { account, provider } = providerFor(input.account);
       const w = wrap({ action: ACTIONS.MESSAGE_FORWARD, account, purpose: input.purpose, pendingParams: { messageId: input.messageId, to: input.to, cc: input.cc, subject: input.subject, body: input.body } });
       if (!provider.forwardMessage) throw new ConnectorError("Forward not supported by this provider.", { code: "NOT_IMPLEMENTED" });

@@ -1193,7 +1193,8 @@ test("emergency stop core: injected gate reaches action wrapper", async () => {
   });
 
   await connector.markRead({ account: "es action", messageId: "mock-001", purpose: "verify injected emergency stop gate" });
-  assert.deepEqual(calls, ["message.markRead"]);
+  // Core guard() + actionWrapper both call assertNotEmergencyStopped
+  assert.deepEqual(calls, ["email_message_mark_read", "message.markRead"]);
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

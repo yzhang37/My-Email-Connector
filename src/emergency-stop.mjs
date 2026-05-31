@@ -80,9 +80,13 @@ function writeToKeychain(data) {
 
 // ── State accessors ────────────────────────────────────────────────────────
 
+// In-memory state for tests (avoids Keychain during validation).
+let _testMemoryState = null;
+
 function readState() {
   if (process.env.EMAIL_CONNECTOR_TEST) {
-    return { ...defaultState(), _source: "test", _status: "ok" };
+    if (!_testMemoryState) _testMemoryState = { ...defaultState() };
+    return { ..._testMemoryState, _source: "test", _status: "ok" };
   }
 
   if (!isMacOS()) {
@@ -95,10 +99,22 @@ function readState() {
   // Missing → first run, auto-create enabled=false.
   if (!result.found) {
     const empty = defaultState();
+    let wrote = false;
     if (!process.env.EMAIL_CONNECTOR_TEST) {
-      writeToKeychain(empty);
+      wrote = writeToKeychain(empty);
     }
-    return { ...empty, _source: "keychain", _status: "first-run" };
+    if (process.env.EMAIL_CONNECTOR_TEST || wrote) {
+      return { ...empty, _source: "keychain", _status: "first-run" };
+    }
+    // Write failed: fail closed until an admin can inspect.
+    return {
+      enabled: true,
+      reason: "Emergency Stop first-run write to Keychain failed. Treating as emergency stop active until a local administrator diagnoses the Keychain write failure.",
+      enabledAt: new Date().toISOString(),
+      enabledBy: "system",
+      _source: "keychain",
+      _status: "first-run-write-failed",
+    };
   }
 
   // Corrupt → treat as fail-closed.
@@ -126,6 +142,10 @@ function readState() {
 
 function writeState(next) {
   try {
+    if (process.env.EMAIL_CONNECTOR_TEST) {
+      _testMemoryState = { ...next };
+      return true;
+    }
     if (!isMacOS()) {
       writeDevFile(next);
       return true;
@@ -144,6 +164,18 @@ function writeState(next) {
 // ── Dev file fallback (non-macOS) ──────────────────────────────────────────
 
 function readDevFile() {
+  let exists = false;
+  try {
+    fs.accessSync(DEV_FILE, fs.constants.R_OK);
+    exists = true;
+  } catch {
+    exists = false;
+  }
+
+  if (!exists) {
+    return { ...defaultState(), _source: "localFile", _status: "first-run" };
+  }
+
   try {
     const raw = fs.readFileSync(DEV_FILE, "utf8");
     const parsed = JSON.parse(raw);
@@ -156,7 +188,15 @@ function readDevFile() {
       _status: "ok",
     };
   } catch {
-    return { ...defaultState(), _source: "localFile", _status: "first-run" };
+    // File exists but is unreadable or corrupted → fail closed.
+    return {
+      enabled: true,
+      reason: "Emergency Stop local file exists but is unreadable or corrupted.",
+      enabledAt: new Date().toISOString(),
+      enabledBy: "system",
+      _source: "localFile",
+      _status: "corrupt",
+    };
   }
 }
 
